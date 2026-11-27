@@ -222,3 +222,19 @@ def test_concurrent_ensure_loaded_calls_provider_once():
     assert seen == [True]
     assert prices.calls == [None]
     assert fund.calls.count(("raw", None)) == 1
+
+
+def test_get_security_hit_miss_and_lazy_list_load():
+    svc, store, fund, _ = make()
+    us = svc._fundamentals["US"]
+    assert svc.get_security("KR", "005930") == SS  # fresh DB: loads KR list only
+    assert fund.listed == 1 and us.listed == 0
+    assert svc.get_security("KR", "005930") == SS and fund.listed == 1  # hit
+    assert svc.get_security("KR", "999999") is None and fund.listed == 1  # miss, list non-empty
+
+
+def test_get_security_provider_failure_returns_none():
+    fund = FakeFund()
+    fund.list_error = ProviderError("목록 오류")
+    svc, *_ = make(fund=fund)
+    assert svc.get_security("KR", "005930") is None

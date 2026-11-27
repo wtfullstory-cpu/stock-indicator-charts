@@ -52,12 +52,7 @@ def build_router(get_service: Callable[[], StockService]) -> APIRouter:
             raise HTTPException(422, "시장은 KR 또는 US여야 합니다.")
         code = code.upper() if market == "US" else code
         service = get_service()
-        # StockService exposes no lookup; reading the security list is store-only.
-        store = service._store
-        sec = store.get_security(market, code)
-        if sec is None:
-            service.search(code)  # fills an empty security list on a fresh database
-            sec = store.get_security(market, code)
+        sec = service.get_security(market, code)
         if sec is None:
             raise HTTPException(404, _NOT_FOUND)
         return service, sec

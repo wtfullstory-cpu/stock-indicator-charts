@@ -53,21 +53,33 @@ class StockService:
         self._running: set[tuple[str, str]] = set()
 
     # --- search ---
+    def _load_list(self, market: Market) -> str | None:
+        """Fill an empty security list for `market`; return a notice on failure."""
+        if self._store.securities_count(market) > 0:
+            return None
+        provider = self._fundamentals.get(market)
+        if provider is None:
+            return None
+        try:
+            self._store.replace_securities(market, provider.list_securities())
+        except Exception as exc:  # noqa: BLE001 - never propagate provider failures
+            return _message(exc)
+        return None
+
     def search(self, q: str) -> tuple[list[Security], str | None]:
         notices: list[str] = []
         for market in _MARKETS:
-            if self._store.securities_count(market) > 0:
-                continue
-            provider = self._fundamentals.get(market)
-            if provider is None:
-                continue
-            try:
-                self._store.replace_securities(market, provider.list_securities())
-            except Exception as exc:  # noqa: BLE001 - never propagate provider failures
-                msg = _message(exc)
-                if msg not in notices:
-                    notices.append(msg)
+            msg = self._load_list(market)
+            if msg and msg not in notices:
+                notices.append(msg)
         return self._store.search(q), (" ".join(notices) if notices else None)
+
+    def get_security(self, market: Market, code: str) -> Security | None:
+        sec = self._store.get_security(market, code)
+        if sec is None and self._store.securities_count(market) == 0:
+            self._load_list(market)
+            sec = self._store.get_security(market, code)
+        return sec
 
     # --- load / refresh ---
     def _lock_for(self, sec: Security) -> threading.Lock:
