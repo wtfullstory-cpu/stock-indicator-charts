@@ -4,4 +4,11 @@
 
 body {
   margin: 0;
+  background: #f5f6f8;
+  color: #101828;
+  font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+
+button, input {
+  font-family: inherit;
 }

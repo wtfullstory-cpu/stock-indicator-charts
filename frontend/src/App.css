@@ -1,0 +1,5 @@
+.app__header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding: 12px 20px; background: #fff; border-bottom: 1px solid #d0d5dd; position: sticky; top: 0; z-index: 20; }
+.app__title { margin: 0; font-size: 18px; font-weight: 700; }
+.app__main { padding: 16px 20px; }
+.app__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); gap: 16px; align-items: start; }
+.app__empty { color: #667085; text-align: center; margin: 80px 0; font-size: 15px; }
