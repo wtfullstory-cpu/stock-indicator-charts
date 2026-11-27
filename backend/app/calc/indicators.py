@@ -151,9 +151,10 @@ def _bps(c: _Ctx) -> float | None:
 
 
 def _roe(c: _Ctx) -> float | None:
-    return _pct(
-        c.ttm.net_income if c.ttm else None, c.quarter.equity if c.quarter else None
-    )
+    eq = c.quarter.equity if c.quarter else None
+    if eq is None or eq <= 0:
+        return None
+    return _pct(c.ttm.net_income if c.ttm else None, eq)
 
 
 def _revenue(c: _Ctx) -> float | None:
@@ -177,7 +178,10 @@ def _op_margin(c: _Ctx) -> float | None:
 def _debt_ratio(c: _Ctx) -> float | None:
     if c.quarter is None:
         return None
-    return _pct(c.quarter.total_liabilities, c.quarter.total_equity)
+    te = c.quarter.total_equity
+    if te is None or te <= 0:
+        return None
+    return _pct(c.quarter.total_liabilities, te)
 
 
 _FUNCS: dict[str, Callable[[_Ctx], float | None]] = {

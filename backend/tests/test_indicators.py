@@ -229,3 +229,16 @@ def test_performance_ten_years():
     elapsed = time.perf_counter() - t0
     assert len(dates) == 2500 and all(len(v) == 2500 for v in series.values())
     assert elapsed < 0.2
+
+
+def test_negative_equity_gives_none_roe_and_pbr():
+    d = date(2024, 3, 1)
+    neg = [make_quarter(pe, 10, equity=-5) for pe in PERIOD_ENDS]
+    assert value("roe", d, quarters=neg) is None
+    assert value("pbr", d, quarters=neg) is None
+
+
+def test_negative_total_equity_gives_none_debt_ratio():
+    d = date(2024, 3, 1)
+    neg = [make_quarter(pe, 10, total_equity=-5) for pe in PERIOD_ENDS]
+    assert value("debt_ratio", d, quarters=neg) is None
