@@ -1,0 +1,281 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getSecurity, getSeries, getStatus } from "../api";
+import type { IndicatorInfo, Market, SecurityRef, Status } from "../api";
+import { buildChart, periodStart } from "../chartOption";
+import type { Period } from "../chartOption";
+import EChart from "./EChart";
+import "./ChartPanel.css";
+
+export interface PanelState {
+  id: string;
+  market: Market;
+  code: string;
+  name: string;
+  period: Period;
+  indicators: string[];
+}
+
+interface Props {
+  panel: PanelState;
+  onChange: (p: PanelState) => void;
+  onClose: () => void;
+}
+
+interface Info {
+  security: SecurityRef;
+  indicators: IndicatorInfo[];
+  status: Status;
+}
+interface Data {
+  dates: string[];
+  series: Record<string, (number | null)[]>;
+}
+
+const PERIODS: { id: Period; label: string }[] = [
+  { id: "1Y", label: "1년" },
+  { id: "3Y", label: "3년" },
+  { id: "5Y", label: "5년" },
+  { id: "10Y", label: "10년" },
+  { id: "ALL", label: "전체" },
+];
+
+const LOADING = "데이터를 받아오는 중입니다. 처음 여는 종목은 수십 초 걸릴 수 있습니다.";
+const UNAVAILABLE = "이 종목은 계산할 수 없는 지표입니다";
+
+function pad(n: number): string {
+  return String(n).padStart(2, "0");
+}
+function formatUpdated(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function message(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+export default function ChartPanel({ panel, onChange, onClose }: Props) {
+  const [info, setInfo] = useState<Info | null>(null);
+  const [infoError, setInfoError] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [data, setData] = useState<Data | null>(null);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [infoKey, setInfoKey] = useState(0);
+  const [seriesKey, setSeriesKey] = useState(0);
+
+  const mounted = useRef(true);
+  const reqId = useRef(0);
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // Load security info on open.
+  const { market, code } = panel;
+  useEffect(() => {
+    let cancelled = false;
+    setInfoError(null);
+    getSecurity(market, code).then(
+      (r) => {
+        if (cancelled) return;
+        setInfo(r);
+        setStatus(r.status);
+      },
+      (e) => {
+        if (!cancelled) setInfoError(message(e));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [market, code, infoKey]);
+
+  // Effective indicators: drop unavailable ones, fall back to per / price.
+  const effective = useMemo(() => {
+    if (!info) return panel.indicators;
+    const ok = new Set(info.indicators.filter((i) => i.available).map((i) => i.id));
+    const kept = panel.indicators.filter((id) => ok.has(id));
+    if (kept.length === 0 && panel.indicators.length > 0) {
+      return ok.has("per") ? ["per"] : ok.has("price") ? ["price"] : [];
+    }
+    return kept;
+  }, [info, panel.indicators]);
+  const effectiveKey = effective.join(",");
+
+  useEffect(() => {
+    if (info && effectiveKey !== panelRef.current.indicators.join(",")) {
+      onChangeRef.current({ ...panelRef.current, indicators: effective });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info, effectiveKey]);
+
+  // Fetch series.
+  useEffect(() => {
+    if (!info || effective.length === 0) return;
+    const id = ++reqId.current;
+    setDataError(null);
+    getSeries(market, code, effective, periodStart(panel.period, new Date())).then(
+      (r) => {
+        if (mounted.current && id === reqId.current) setData(r);
+      },
+      (e) => {
+        if (mounted.current && id === reqId.current) setDataError(message(e));
+      },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info, market, code, panel.period, effectiveKey, seriesKey]);
+
+  // Poll while refreshing.
+  const refreshing = status?.refreshing ?? false;
+  useEffect(() => {
+    if (!refreshing) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      timer = setTimeout(() => {
+        getStatus(market, code).then(
+          (s) => {
+            if (cancelled) return;
+            setStatus(s);
+            if (s.refreshing) tick();
+            else setSeriesKey((k) => k + 1);
+          },
+          () => {
+            if (!cancelled) tick();
+          },
+        );
+      }, 2000);
+    };
+    tick();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [refreshing, market, code]);
+
+  const selected = useMemo(
+    () => (info ? info.indicators.filter((i) => effective.includes(i.id)) : []),
+    [info, effective],
+  );
+  const model = useMemo(() => {
+    if (!info || !data || selected.length === 0) return null;
+    return buildChart(
+      data.dates,
+      data.series,
+      selected,
+      info.security.currency,
+      info.indicators.map((i) => i.id),
+    );
+  }, [info, data, selected]);
+
+  const toggle = useCallback(
+    (id: string) => {
+      if (!info) return;
+      const set = new Set(effective);
+      if (set.has(id)) set.delete(id);
+      else set.add(id);
+      onChange({ ...panel, indicators: info.indicators.map((i) => i.id).filter((i) => set.has(i)) });
+    },
+    [info, effective, onChange, panel],
+  );
+
+  let statusText = "";
+  let statusError = false;
+  if (status) {
+    const updated = status.updated_at ? `마지막 갱신 ${formatUpdated(status.updated_at)}` : "저장된 데이터 없음";
+    if (status.error) {
+      statusText = `${status.error} · ${updated}`;
+      statusError = true;
+    } else if (status.updated_at) {
+      statusText = updated;
+    }
+  }
+  const excludedText =
+    model && model.excluded.length > 0
+      ? `${model.excluded.join(", ")}: 이 기간에 양수 값이 없어 변화율로 표시할 수 없습니다`
+      : "";
+
+  let body;
+  if (infoError) {
+    body = (
+      <div>
+        {infoError}
+        <button className="chart-panel__retry" onClick={() => setInfoKey((k) => k + 1)}>
+          다시 시도
+        </button>
+      </div>
+    );
+  } else if (!info) {
+    body = <div>{LOADING}</div>;
+  } else if (effective.length === 0) {
+    body = <div>지표를 선택해 주세요</div>;
+  } else if (dataError) {
+    body = (
+      <div>
+        {dataError}
+        <button className="chart-panel__retry" onClick={() => setSeriesKey((k) => k + 1)}>
+          다시 시도
+        </button>
+      </div>
+    );
+  } else if (model) {
+    body = <EChart option={model.option} />;
+  } else {
+    body = <div>{LOADING}</div>;
+  }
+
+  return (
+    <section className="chart-panel" aria-label={`${panel.name} 그래프`}>
+      <div className="chart-panel__head">
+        <span className="chart-panel__title">{panel.name}</span>
+        <span className="chart-panel__code">{panel.code}</span>
+        <button className="chart-panel__close" aria-label="닫기" onClick={onClose}>
+          ×
+        </button>
+      </div>
+      <div className="chart-panel__periods">
+        {PERIODS.map((p) => (
+          <button
+            key={p.id}
+            className="chart-panel__period"
+            aria-pressed={panel.period === p.id}
+            onClick={() => onChange({ ...panel, period: p.id })}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <div className="chart-panel__indicators">
+        {(info?.indicators ?? []).map((ind) => {
+          const checked = effective.includes(ind.id);
+          const cls = [
+            "chart-panel__indicator",
+            checked ? "chart-panel__indicator--on" : "",
+            ind.available ? "" : "chart-panel__indicator--disabled",
+          ].join(" ");
+          return (
+            <label key={ind.id} className={cls} title={ind.available ? undefined : UNAVAILABLE}>
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={!ind.available}
+                onChange={() => toggle(ind.id)}
+              />
+              {ind.label}
+            </label>
+          );
+        })}
+      </div>
+      <div className="chart-panel__chart">{body}</div>
+      <div className={`chart-panel__status${statusError ? " chart-panel__status--error" : ""}`}>
+        {[statusText, excludedText].filter(Boolean).join(" | ")}
+      </div>
+    </section>
+  );
+}
