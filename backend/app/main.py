@@ -7,6 +7,7 @@ from app.api import build_router
 from app.config import Settings, get_settings
 from app.models import Market, RawPeriod, Security, ShareCount
 from app.providers.base import FundamentalsProvider, ProviderError
+from app.providers.dart import DartProvider
 from app.providers.prices import YFinancePriceProvider
 from app.service import StockService
 from app.store import Store
@@ -29,8 +30,8 @@ class UnavailableFundamentals:
 
 
 def build_fundamentals(settings: Settings) -> dict[Market, FundamentalsProvider]:
-    # Later tasks replace these entries with DartProvider / EdgarProvider.
-    return {"KR": UnavailableFundamentals(), "US": UnavailableFundamentals()}
+    # The EDGAR task replaces the "US" placeholder.
+    return {"KR": DartProvider(settings.dart_api_key), "US": UnavailableFundamentals()}
 
 
 def build_service(settings: Settings) -> StockService:

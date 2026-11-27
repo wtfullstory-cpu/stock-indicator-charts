@@ -1,0 +1,256 @@
+import io
+import time
+import xml.etree.ElementTree as ET
+import zipfile
+from datetime import date
+
+import httpx
+
+from app.models import RawPeriod, Security, ShareCount
+from app.providers.base import ProviderError
+
+BASE = "https://opendart.fss.or.kr/api"
+MIN_INTERVAL = 0.05
+TIMEOUT = 15.0
+
+# reprt_code -> (kind, month, day of the period end for a December fiscal year)
+REPORTS = {
+    "11013": ("Q1", 3, 31),
+    "11012": ("Q2", 6, 30),
+    "11014": ("Q3", 9, 30),
+    "11011": ("FY", 12, 31),
+}
+
+_MSG_NO_KEY = ".env에 DART_API_KEY를 설정해 주세요. opendart.fss.or.kr에서 무료로 발급받을 수 있습니다."
+_MSG_LIMIT = "OpenDART 일일 요청 한도를 넘었습니다. 내일 다시 시도해 주세요."
+_MSG_FAIL = "OpenDART에서 데이터를 받지 못했습니다."
+_MSG_CONNECT = "DART 서버에 연결할 수 없습니다."
+
+
+def parse_amount(value) -> float | None:
+    """'1,234' -> 1234.0; '', '-' and unparseable -> None."""
+    if value is None:
+        return None
+    s = str(value).replace(",", "").strip()
+    if s in ("", "-"):
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _parse_day(value) -> date | None:
+    try:
+        return date.fromisoformat(str(value).strip())
+    except ValueError:
+        return None
+
+
+def _pick(rows: list[dict], account_id: str, sj_divs: tuple[str, ...]) -> float | None:
+    """First parsable value of account_id, trying sj_divs in order of preference."""
+    for sj in sj_divs:
+        for r in rows:
+            if r.get("sj_div") == sj and r.get("account_id") == account_id:
+                v = parse_amount(r.get("thstrm_amount"))
+                if v is not None:
+                    return v
+    return None
+
+
+class DartProvider:
+    def __init__(
+        self,
+        api_key: str | None,
+        first_year: int = 2016,
+        client: httpx.Client | None = None,
+    ):
+        self._key = api_key
+        self._first_year = first_year
+        self._client = client or httpx.Client(timeout=TIMEOUT)
+        self._last_call = 0.0
+        self._cache_corp: str | None = None
+        self._cache: dict[tuple, list[dict] | None] = {}
+
+    # ---- HTTP -------------------------------------------------------------
+
+    def _require_key(self) -> str:
+        if not self._key:
+            raise ProviderError(_MSG_NO_KEY)
+        return self._key
+
+    def _get(self, path: str, params: dict) -> httpx.Response:
+        key = self._require_key()
+        wait = MIN_INTERVAL - (time.monotonic() - self._last_call)
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            resp = self._client.get(
+                f"{BASE}/{path}", params={"crtfc_key": key, **params}, timeout=TIMEOUT
+            )
+        except httpx.HTTPError:
+            raise ProviderError(_MSG_CONNECT) from None
+        finally:
+            self._last_call = time.monotonic()
+        if resp.status_code != 200:
+            raise ProviderError(_MSG_FAIL)
+        return resp
+
+    @staticmethod
+    def _check_status(status: str) -> bool:
+        """True when data follows, False for 013 (no data); raises otherwise."""
+        if status == "000":
+            return True
+        if status == "013":
+            return False
+        if status == "020":
+            raise ProviderError(_MSG_LIMIT)
+        raise ProviderError(_MSG_FAIL)
+
+    def _json_rows(self, path: str, params: dict) -> list[dict] | None:
+        """Cached per (endpoint, params); None means 'no data' (status 013)."""
+        corp = params["corp_code"]
+        if corp != self._cache_corp:
+            self._cache_corp = corp
+            self._cache = {}
+        ck = (path, params["bsns_year"], params["reprt_code"], params.get("fs_div"))
+        if ck in self._cache:
+            return self._cache[ck]
+        try:
+            body = self._get(path, params).json()
+        except ValueError:
+            raise ProviderError(_MSG_FAIL) from None
+        if not isinstance(body, dict):
+            raise ProviderError(_MSG_FAIL)
+        rows = (body.get("list") or []) if self._check_status(str(body.get("status"))) else None
+        self._cache[ck] = rows
+        return rows
+
+    def _statements(self, corp: str, year: int, reprt: str) -> list[dict] | None:
+        for fs_div in ("CFS", "OFS"):
+            rows = self._json_rows(
+                "fnlttSinglAcntAll.json",
+                {"corp_code": corp, "bsns_year": str(year), "reprt_code": reprt, "fs_div": fs_div},
+            )
+            if rows:
+                return rows
+        return None
+
+    def _stock_rows(self, corp: str, year: int, reprt: str) -> list[dict]:
+        return (
+            self._json_rows(
+                "stockTotqySttus.json",
+                {"corp_code": corp, "bsns_year": str(year), "reprt_code": reprt},
+            )
+            or []
+        )
+
+    def _years(self, since_year: int | None) -> range:
+        start = self._first_year if since_year is None else max(self._first_year, since_year)
+        return range(start, date.today().year + 1)
+
+    @staticmethod
+    def _stlm_dt(stock_rows: list[dict]) -> date | None:
+        for r in stock_rows:
+            d = _parse_day(r.get("stlm_dt"))
+            if d:
+                return d
+        return None
+
+    # ---- FundamentalsProvider ---------------------------------------------
+
+    def list_securities(self) -> list[Security]:
+        resp = self._get("corpCode.xml", {})
+        data = None
+        try:
+            with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
+                data = z.read(z.namelist()[0])
+        except (zipfile.BadZipFile, IndexError):
+            pass
+        if data is None:
+            # an error reply is a small XML document instead of a zip
+            status = ""
+            try:
+                status = (ET.fromstring(resp.content).findtext("status") or "").strip()
+            except ET.ParseError:
+                pass
+            self._check_status(status)
+            raise ProviderError(_MSG_FAIL)
+        try:
+            root = ET.fromstring(data)
+        except ET.ParseError:
+            raise ProviderError(_MSG_FAIL) from None
+        out = []
+        for item in root.iter("list"):
+            code = (item.findtext("stock_code") or "").strip()
+            if not code:
+                continue
+            out.append(
+                Security(
+                    "KR",
+                    code,
+                    (item.findtext("corp_name") or "").strip(),
+                    "KRW",
+                    (item.findtext("corp_code") or "").strip(),
+                )
+            )
+        return out
+
+    def raw_periods(self, sec: Security, since_year: int | None = None) -> list[RawPeriod]:
+        self._require_key()
+        out: list[RawPeriod] = []
+        seen_ends: set[date] = set()
+        seen_keys: set[tuple[int, str]] = set()
+        for year in self._years(since_year):
+            for reprt, (kind, month, day) in REPORTS.items():
+                rows = self._statements(sec.provider_id, year, reprt)
+                if not rows:
+                    continue
+                flow = ("IS", "CIS")
+                bs = ("BS",)
+                revenue = _pick(rows, "ifrs-full_Revenue", flow)
+                op = _pick(rows, "dart_OperatingIncomeLoss", flow)
+                net = _pick(rows, "ifrs-full_ProfitLossAttributableToOwnersOfParent", flow)
+                if net is None:
+                    net = _pick(rows, "ifrs-full_ProfitLoss", flow)
+                total_equity = _pick(rows, "ifrs-full_Equity", bs)
+                equity = _pick(rows, "ifrs-full_EquityAttributableToOwnersOfParent", bs)
+                if equity is None:
+                    equity = total_equity
+                liabilities = _pick(rows, "ifrs-full_Liabilities", bs)
+                values = (revenue, op, net, equity, total_equity, liabilities)
+                if all(v is None for v in values):
+                    continue
+                rcept = str(next((r["rcept_no"] for r in rows if r.get("rcept_no")), ""))
+                filed = _parse_day(f"{rcept[:4]}-{rcept[4:6]}-{rcept[6:8]}")
+                if filed is None:
+                    continue
+                period_end = self._stlm_dt(self._stock_rows(sec.provider_id, year, reprt))
+                if period_end is None:
+                    period_end = date(year, month, day)
+                if period_end in seen_ends or (year, kind) in seen_keys:
+                    continue
+                seen_ends.add(period_end)
+                seen_keys.add((year, kind))
+                out.append(
+                    RawPeriod(year, kind, period_end, filed, revenue, op, net, equity, total_equity, liabilities)
+                )
+        return out
+
+    def share_counts(self, sec: Security, since_year: int | None = None) -> list[ShareCount]:
+        self._require_key()
+        out: list[ShareCount] = []
+        seen: set[date] = set()
+        for year in self._years(since_year):
+            for reprt in REPORTS:
+                rows = self._stock_rows(sec.provider_id, year, reprt)
+                for r in rows:
+                    if r.get("se") != "합계":
+                        continue
+                    shares = parse_amount(r.get("istc_totqy"))
+                    day = _parse_day(r.get("stlm_dt"))
+                    if shares is None or day is None or day in seen:
+                        continue
+                    seen.add(day)
+                    out.append(ShareCount(day, shares))
+        return out
