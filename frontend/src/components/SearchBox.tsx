@@ -67,9 +67,10 @@ export default function SearchBox({ onSelect }: Props) {
     } else if (e.key === "ArrowUp" && n > 0) {
       e.preventDefault();
       setActive((a) => (a <= 0 ? n - 1 : a - 1));
-    } else if (e.key === "Enter" && results && active >= 0 && active < n) {
+    } else if (e.key === "Enter" && results && n > 0) {
+      // Nothing highlighted: Enter opens the first result.
       e.preventDefault();
-      choose(results[active]);
+      choose(results[active >= 0 && active < n ? active : 0]);
     }
   };
 

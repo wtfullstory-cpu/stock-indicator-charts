@@ -53,6 +53,13 @@ test("shows error with last update time", async () => {
   expect(await screen.findByText(/갱신 실패 · 마지막 갱신 2026-11-27 09:05/)).toBeInTheDocument();
 });
 
+test("error with a drawn chart and no update record says fundamentals failed", async () => {
+  setup(indicators, { loaded: true, refreshing: false, updated_at: null, error: "DART 서버에 연결할 수 없습니다." });
+  expect(await screen.findByTestId("echart")).toBeInTheDocument();
+  expect(screen.getByText("DART 서버에 연결할 수 없습니다. · 재무 데이터 갱신 실패")).toBeInTheDocument();
+  expect(screen.queryByText(/저장된 데이터 없음/)).not.toBeInTheDocument();
+});
+
 test("shows no stored data when error and no update record", async () => {
   setup(indicators, { loaded: false, refreshing: false, updated_at: null, error: "갱신 실패" });
   expect(await screen.findByText("갱신 실패 · 저장된 데이터 없음")).toBeInTheDocument();
@@ -60,10 +67,31 @@ test("shows no stored data when error and no update record", async () => {
 
 test("defaults to price when per unavailable", async () => {
   const inds = [IND("price", "주가", "price"), IND("per", "PER", "ratio", false)];
-  const { onChange } = setup(inds);
+  setup(inds);
   await waitFor(() => expect(mocked.getSeries).toHaveBeenCalled());
   expect(mocked.getSeries.mock.calls[0][2]).toEqual(["price"]);
-  expect(onChange).toHaveBeenCalledWith({ ...panel, indicators: ["price"] });
+  expect(screen.getByRole("checkbox", { name: "주가" })).toBeChecked();
+  expect(await screen.findByTestId("echart")).toBeInTheDocument();
+});
+
+test("all selected indicators unavailable: shows fallback but keeps the saved selection", async () => {
+  const { onChange } = setup(indicators, okStatus, { ...panel, indicators: ["pbr"] });
+  await waitFor(() => expect(mocked.getSeries).toHaveBeenCalled());
+  expect(mocked.getSeries.mock.calls[0][2]).toEqual(["per"]);
+  expect(await screen.findByTestId("echart")).toBeInTheDocument();
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test("price fallback does not overwrite the saved selection either", async () => {
+  const inds = [IND("price", "주가", "price"), IND("per", "PER", "ratio", false)];
+  const { onChange } = setup(inds);
+  expect(await screen.findByTestId("echart")).toBeInTheDocument();
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test("partly unavailable selection still drops the unavailable ones", async () => {
+  const { onChange } = setup(indicators, okStatus, { ...panel, indicators: ["per", "pbr"] });
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith({ ...panel, indicators: ["per"] }));
 });
 
 test("polls status while refreshing then refetches series", async () => {

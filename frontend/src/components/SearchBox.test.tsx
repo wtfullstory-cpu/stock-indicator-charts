@@ -95,3 +95,22 @@ test("empty query shows nothing and makes no request; empty results message; err
   expect(screen.getByText("서버에 연결하지 못했습니다.")).toBeInTheDocument();
   expect(screen.queryByText("검색 결과가 없습니다")).not.toBeInTheDocument();
 });
+
+test("enter with nothing highlighted selects the first result", async () => {
+  mocked.searchSecurities.mockResolvedValue({ results: [samsung, aapl], notice: null });
+  const onSelect = vi.fn();
+  render(<SearchBox onSelect={onSelect} />);
+  await type("a");
+  fireEvent.keyDown(input(), { key: "Enter" });
+  expect(onSelect).toHaveBeenCalledWith(samsung);
+  expect(input()).toHaveValue("");
+});
+
+test("enter with no results does nothing", async () => {
+  mocked.searchSecurities.mockResolvedValue({ results: [], notice: null });
+  const onSelect = vi.fn();
+  render(<SearchBox onSelect={onSelect} />);
+  await type("zzz");
+  fireEvent.keyDown(input(), { key: "Enter" });
+  expect(onSelect).not.toHaveBeenCalled();
+});

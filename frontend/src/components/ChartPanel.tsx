@@ -96,15 +96,17 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
     };
   }, [market, code, infoKey]);
 
-  // Effective indicators: drop unavailable ones, fall back to per / price.
-  const effective = useMemo(() => {
-    if (!info || !info.status.loaded) return panel.indicators;
+  // Effective indicators: drop unavailable ones. When none of the selection is
+  // available, display per / price for now without overwriting the saved selection.
+  const { effective, fallback } = useMemo(() => {
+    if (!info || !info.status.loaded) return { effective: panel.indicators, fallback: false };
     const ok = new Set(info.indicators.filter((i) => i.available).map((i) => i.id));
     const kept = panel.indicators.filter((id) => ok.has(id));
     if (kept.length === 0 && panel.indicators.length > 0) {
-      return ok.has("per") ? ["per"] : ok.has("price") ? ["price"] : panel.indicators;
+      const shown = ok.has("per") ? ["per"] : ok.has("price") ? ["price"] : panel.indicators;
+      return { effective: shown, fallback: true };
     }
-    return kept;
+    return { effective: kept, fallback: false };
   }, [info, panel.indicators]);
   const effectiveKey = effective.join(",");
   const noData =
@@ -112,12 +114,13 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
     effective.length > 0 &&
     (!info.status.loaded || !effective.some((id) => info.indicators.some((i) => i.id === id && i.available)));
 
+  // Save the selection with unavailable indicators dropped (never the display-only fallback).
   useEffect(() => {
-    if (info && effectiveKey !== panelRef.current.indicators.join(",")) {
+    if (info && !fallback && effectiveKey !== panelRef.current.indicators.join(",")) {
       onChangeRef.current({ ...panelRef.current, indicators: effective });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, effectiveKey]);
+  }, [info, effectiveKey, fallback]);
 
   // Fetch series.
   useEffect(() => {
@@ -192,7 +195,13 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
   let statusText = "";
   let statusError = false;
   if (status) {
-    const updated = status.updated_at ? `마지막 갱신 ${formatUpdated(status.updated_at)}` : "저장된 데이터 없음";
+    // "저장된 데이터 없음" only when nothing is loaded; loaded prices with a failed
+    // fundamentals fetch and no successful update yet say so instead.
+    const updated = status.updated_at
+      ? `마지막 갱신 ${formatUpdated(status.updated_at)}`
+      : status.loaded
+        ? "재무 데이터 갱신 실패"
+        : "저장된 데이터 없음";
     if (status.error) {
       statusText = `${status.error} · ${updated}`;
       statusError = true;
