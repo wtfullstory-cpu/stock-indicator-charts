@@ -113,9 +113,18 @@ class Store:
              p.equity, p.total_equity, p.total_liabilities)
             for p in items
         ]
+        # Values are replaced, but `filed` keeps the earlier date: an amended report's
+        # rcept_no must not move the original disclosure date (ISO text compares as dates).
         with self._lock, self._db:
             self._db.executemany(
-                "INSERT OR REPLACE INTO raw_periods VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows
+                "INSERT INTO raw_periods VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(market, code, fiscal_year, kind) DO UPDATE SET "
+                "period_end = excluded.period_end, "
+                "filed = MIN(raw_periods.filed, excluded.filed), "
+                "revenue = excluded.revenue, operating_income = excluded.operating_income, "
+                "net_income = excluded.net_income, equity = excluded.equity, "
+                "total_equity = excluded.total_equity, total_liabilities = excluded.total_liabilities",
+                rows,
             )
 
     def load_raw_periods(self, sec: Security) -> list[RawPeriod]:

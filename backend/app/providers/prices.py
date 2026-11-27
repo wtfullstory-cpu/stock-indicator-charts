@@ -13,14 +13,28 @@ Download = Callable[
 ]
 
 
-def _yf_download(symbol: str, start: date | None):
-    import yfinance as yf
+def _yf_download(symbol: str, start: date | None, ticker=None):
+    """(closes, splits) for one Yahoo symbol; ([], []) when Yahoo has no data for it.
 
-    ticker = yf.Ticker(symbol)
-    if start is None:
-        df = ticker.history(period="max", auto_adjust=False, actions=True)
-    else:
-        df = ticker.history(start=start.isoformat(), auto_adjust=False, actions=True)
+    yfinance answers an unknown symbol or a range without bars with an empty frame
+    (`utils.empty_df()`, which has no "Stock Splits" column) or, when its exceptions
+    are not hidden, with a YFTickerMissingError. Both mean "no data", so the caller
+    can try the next suffix. Other exceptions (network, rate limit) propagate.
+    """
+    import yfinance as yf
+    from yfinance.exceptions import YFTickerMissingError
+
+    make = ticker or yf.Ticker
+    try:
+        t = make(symbol)
+        if start is None:
+            df = t.history(period="max", auto_adjust=False, actions=True)
+        else:
+            df = t.history(start=start.isoformat(), auto_adjust=False, actions=True)
+    except YFTickerMissingError:
+        return [], []
+    if df is None or df.empty or "Close" not in df.columns or "Stock Splits" not in df.columns:
+        return [], []
     days = [ts.date() for ts in df.index]
     closes = [(d, float(c)) for d, c in zip(days, df["Close"])]
     splits = [
@@ -32,7 +46,6 @@ def _yf_download(symbol: str, start: date | None):
 class YFinancePriceProvider:
     def __init__(self, download: Download | None = None):
         self._download = download or _yf_download
-        self.last_was_full = False
 
     def _call(self, symbol: str, start: date | None):
         try:
@@ -48,7 +61,10 @@ class YFinancePriceProvider:
             return [sec.code + ".KS", sec.code + ".KQ"]
         return [sec.code.replace(".", "-")]
 
-    def prices(self, sec: Security, since: date | None) -> list[PriceBar]:
+    def prices(
+        self, sec: Security, since: date | None
+    ) -> tuple[list[PriceBar], bool]:
+        """(bars, full). full=True means bars is the whole history (replace stored rows)."""
         symbol, closes, splits = None, [], []
         for symbol in self._symbols(sec):
             closes, splits = self._call(symbol, since)
@@ -57,14 +73,14 @@ class YFinancePriceProvider:
         if not closes:
             if since is not None:
                 # 증분 요청에서 새 데이터가 없는 것은 정상이다.
-                self.last_was_full = False
-                return []
+                return [], False
             raise ProviderError(_MESSAGE)
 
-        self.last_was_full = since is None
+        full = since is None
+        # since 당일의 분할도 포함한다(since = 마지막 저장일이므로 그날 분할이 나중에 잡힐 수 있다).
         if since is not None and any(d >= since for d, _ in splits):
             closes, splits = self._call(symbol, None)
-            self.last_was_full = True
+            full = True
             if not closes:
                 raise ProviderError(_MESSAGE)
 
@@ -72,8 +88,8 @@ class YFinancePriceProvider:
             (d, float(c)) for d, c in closes if c is not None and not math.isnan(c)
         )
         if not clean:
-            if since is not None and not self.last_was_full:
-                return []
+            if not full:
+                return [], False
             raise ProviderError(_MESSAGE)
         split_list = sorted(splits)
 
@@ -87,4 +103,4 @@ class YFinancePriceProvider:
                 i -= 1
             bars.append(PriceBar(d, c, c * factor))
         bars.reverse()
-        return bars
+        return bars, full

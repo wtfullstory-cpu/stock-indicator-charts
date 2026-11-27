@@ -60,10 +60,11 @@ class FakeFund:
 
 
 class FakePrices:
+    """PriceProvider fake: prices() -> (bars, full); full is the constructor flag."""
+
     def __init__(self, data=None, error=None, full=True, delay=0.0):
         self.data = bars() if data is None else data
         self.error, self.full, self.delay = error, full, delay
-        self.last_was_full = full
         self.calls = []
 
     def prices(self, sec, since):
@@ -71,8 +72,7 @@ class FakePrices:
         time.sleep(self.delay)
         if self.error:
             raise self.error
-        self.last_was_full = self.full if since is None else self.full
-        return [b for b in self.data if since is None or b.day >= since]
+        return [b for b in self.data if since is None or b.day >= since], self.full
 
 
 def make(fund=None, prices=None, now=lambda: T0):
@@ -120,15 +120,26 @@ def test_needs_refresh_after_24h():
     assert svc.needs_refresh(SS)
 
 
-def test_refresh_requests_prices_since_last_day():
+def test_refresh_requests_prices_since_last_stored_day():
     svc, store, fund, prices = make(prices=FakePrices(full=False))
     svc.ensure_loaded(SS)
     last = store.load_prices(SS)[-1].day
     prices.data = prices.data + [PriceBar(last + timedelta(days=1), 1.0, 1.0)]
     svc.refresh(SS)
-    assert prices.calls[-1] == last + timedelta(days=1)
+    assert prices.calls[-1] == last  # the last stored day is fetched again (F3)
     assert len(store.load_prices(SS)) == 501
-    assert fund.calls[-2:] == [("raw", 2022), ("shares", 2022)]  # KR since_year = latest stored year
+    # KR since_year: periods from the latest stored fiscal year, shares from the latest stored share year
+    assert fund.calls[-2:] == [("raw", 2022), ("shares", 2022)]
+
+
+def test_intraday_bar_is_overwritten_on_next_refresh():
+    svc, store, _, prices = make(prices=FakePrices(full=False))
+    svc.ensure_loaded(SS)
+    last = store.load_prices(SS)[-1]
+    final = PriceBar(last.day, last.close_adj + 7.0, last.close_raw + 7.0)  # the day's closing value
+    prices.data = prices.data[:-1] + [final]
+    svc.refresh(SS)
+    assert store.load_prices(SS)[-1] == final and len(store.load_prices(SS)) == 500
 
 
 def test_refresh_with_no_new_days_is_success():
@@ -142,8 +153,7 @@ def test_refresh_replaces_prices_when_provider_refetched_all():
     class Refetch(FakePrices):
         def prices(self, sec, since):
             self.calls.append(since)
-            self.last_was_full = True
-            return self.data
+            return self.data, True
 
     svc, store, _, _ = make(prices=Refetch())
     svc.ensure_loaded(SS)
@@ -238,3 +248,89 @@ def test_get_security_provider_failure_returns_none():
     fund.list_error = ProviderError("목록 오류")
     svc, *_ = make(fund=fund)
     assert svc.get_security("KR", "005930") is None
+
+
+def test_incremental_result_never_replaces_stored_prices():
+    # The full flag travels with each call's result; there is no shared provider attribute (F4).
+    svc, store, _, prices = make(prices=FakePrices(full=False))
+    prices.full = True
+    svc.ensure_loaded(SS)
+    prices.full = False
+    last = store.load_prices(SS)[-1].day
+    prices.data = [PriceBar(last + timedelta(days=1), 1.0, 1.0)]
+    svc.refresh(SS)
+    assert len(store.load_prices(SS)) == 501
+
+
+def test_failed_fetch_is_not_retried_within_10_minutes():
+    clock = [T0]
+    fund = FakeFund(error=ProviderError("DART 서버에 연결할 수 없습니다."))
+    svc, store, _, prices = make(fund=fund, now=lambda: clock[0])
+    svc.ensure_loaded(SS)  # prices saved, fundamentals failed: no fetched_at
+    assert store.fetch_state(SS).fetched_at is None
+    clock[0] = T0 + timedelta(minutes=9)
+    assert not svc.needs_refresh(SS)
+    clock[0] = T0 + timedelta(minutes=11)
+    assert svc.needs_refresh(SS)
+    svc.refresh(SS)  # fails again at T0+11m
+    clock[0] = T0 + timedelta(minutes=20)
+    assert not svc.needs_refresh(SS)
+    clock[0] = T0 + timedelta(minutes=22)
+    assert svc.needs_refresh(SS)
+
+
+def test_successful_attempt_also_counts_for_10_minutes():
+    clock = [T0]
+    svc, *_ = make(now=lambda: clock[0])
+    svc.ensure_loaded(SS)
+    clock[0] = T0 + timedelta(hours=25)
+    assert svc.needs_refresh(SS)
+    svc.refresh(SS)
+    assert not svc.needs_refresh(SS)
+
+
+def test_refresh_is_noop_while_one_is_running():
+    svc, _, fund, prices = make(prices=FakePrices(full=False))
+    svc.ensure_loaded(SS)
+    prices.delay = 0.3
+    n = len(prices.calls)
+    t = threading.Thread(target=svc.refresh, args=(SS,))
+    t.start()
+    time.sleep(0.05)
+    started = time.monotonic()
+    svc.refresh(SS)  # returns at once instead of waiting and fetching again
+    assert time.monotonic() - started < 0.2
+    t.join()
+    assert len(prices.calls) == n + 1
+    assert fund.calls.count(("raw", 2022)) == 1
+
+
+def test_share_since_year_is_independent_of_periods():
+    # periods were saved but share_counts failed on first load (F5)
+    class SharesFail(FakeFund):
+        def share_counts(self, sec, since_year=None):
+            self.calls.append(("shares", since_year))
+            raise ProviderError("주식 수 오류")
+
+    fund = SharesFail()
+    svc, store, _, _ = make(fund=fund)
+    svc.ensure_loaded(SS)
+    assert store.load_raw_periods(SS) and not store.load_shares(SS)
+    svc.refresh(SS)
+    assert fund.calls[-2:] == [("raw", 2022), ("shares", None)]  # full share history, not from 2022
+
+
+def test_since_years_follow_each_stored_table():
+    fund = FakeFund(shares=[ShareCount(date(2019, 6, 30), 1000.0), ShareCount(date(2020, 12, 31), 1100.0)])
+    svc, *_ = make(fund=fund)
+    svc.ensure_loaded(SS)
+    svc.refresh(SS)
+    assert fund.calls[-2:] == [("raw", 2022), ("shares", 2020)]
+
+
+def test_no_stored_periods_means_full_period_fetch():
+    fund = FakeFund(raw=[])
+    svc, *_ = make(fund=fund)
+    svc.ensure_loaded(SS)
+    svc.refresh(SS)
+    assert fund.calls[-2:] == [("raw", None), ("shares", 2022)]

@@ -14,10 +14,10 @@ from app.store import Store
 
 
 class UnavailableFundamentals:
-    """Placeholder until the DART / EDGAR providers are wired in."""
+    """US placeholder until the SEC EDGAR provider is wired in."""
 
     def _fail(self):
-        raise ProviderError("이 시장의 재무 데이터 제공자가 아직 연결되지 않았습니다.")
+        raise ProviderError("미국 종목은 아직 지원하지 않습니다.")
 
     def list_securities(self) -> list[Security]:
         self._fail()

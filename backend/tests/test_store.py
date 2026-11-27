@@ -43,13 +43,28 @@ def test_same_code_in_other_market_is_separate():
     assert st.load_prices(b) == []
 
 
-def test_raw_period_upsert_replaces_same_key():
+def test_raw_period_upsert_replaces_values_but_keeps_earlier_filed():
+    # An amendment's rcept_no must not move `filed` later (F6); its values replace the old ones.
     st = make_store()
     old = RawPeriod(2023, "Q1", date(2023, 3, 31), date(2023, 5, 15), 100.0, 10.0, 5.0, 50.0, 60.0, 70.0)
     new = RawPeriod(2023, "Q1", date(2023, 3, 31), date(2023, 8, 1), 120.0, None, 6.0, 55.0, 65.0, 75.0)
     st.save_raw_periods(SS, [old])
     st.save_raw_periods(SS, [new])
+    assert st.load_raw_periods(SS) == [
+        RawPeriod(2023, "Q1", date(2023, 3, 31), date(2023, 5, 15), 120.0, None, 6.0, 55.0, 65.0, 75.0)
+    ]
+
+
+def test_raw_period_upsert_takes_new_filed_when_earlier():
+    st = make_store()
+    old = RawPeriod(2023, "Q1", date(2023, 3, 31), date(2023, 5, 15), 100.0, 10.0, 5.0, 50.0, 60.0, 70.0)
+    new = RawPeriod(2023, "Q1", date(2023, 3, 31), date(2023, 5, 10), 101.0, 10.0, 5.0, 50.0, 60.0, 70.0)
+    st.save_raw_periods(SS, [old])
+    st.save_raw_periods(SS, [new])
     assert st.load_raw_periods(SS) == [new]
+    # other keys and other securities are unaffected
+    st.save_raw_periods(SE, [old])
+    assert st.load_raw_periods(SE) == [old]
 
 
 def test_save_prices_replace_false_upserts_by_day():

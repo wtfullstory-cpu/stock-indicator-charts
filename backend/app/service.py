@@ -11,6 +11,8 @@ from app.store import Store
 
 UNKNOWN_ERROR = "데이터를 받는 중 알 수 없는 오류가 발생했습니다."
 _REFRESH_AFTER = timedelta(hours=24)
+# 마지막 시도(성공·실패 무관) 후 이 시간 안에는 다시 갱신하지 않는다.
+_RETRY_AFTER = timedelta(minutes=10)
 _MARKETS: tuple[Market, ...] = ("KR", "US")
 
 
@@ -51,6 +53,7 @@ class StockService:
         self._guard = threading.Lock()
         self._locks: dict[tuple[str, str], threading.Lock] = {}
         self._running: set[tuple[str, str]] = set()
+        self._attempts: dict[tuple[str, str], datetime] = {}  # last fetch attempt (memory only)
 
     # --- search ---
     def _load_list(self, market: Market) -> str | None:
@@ -98,17 +101,28 @@ class StockService:
             self._run_fetch(sec)
 
     def needs_refresh(self, sec: Security) -> bool:
+        now = self._now()
+        with self._guard:
+            tried = self._attempts.get((sec.market, sec.code))
+        if tried is not None and now - tried < _RETRY_AFTER:
+            return False
         at = self._store.fetch_state(sec).fetched_at
-        return at is None or self._now() - at > _REFRESH_AFTER
+        return at is None or now - at > _REFRESH_AFTER
 
     def refresh(self, sec: Security) -> None:
-        with self._lock_for(sec):
+        lock = self._lock_for(sec)
+        if not lock.acquire(blocking=False):
+            return  # a load or refresh of this security is already running
+        try:
             self._run_fetch(sec)
+        finally:
+            lock.release()
 
     def _run_fetch(self, sec: Security) -> None:
         key = (sec.market, sec.code)
         with self._guard:
             self._running.add(key)
+            self._attempts[key] = self._now()
         try:
             self._fetch(sec)
         finally:
@@ -119,17 +133,20 @@ class StockService:
         store = self._store
         try:
             stored = store.load_prices(sec)
-            since = stored[-1].day + timedelta(days=1) if stored else None
-            bars = self._prices.prices(sec, since)
-            store.save_prices(sec, bars, replace=bool(self._prices.last_was_full))
+            # 마지막 저장일부터 다시 받는다: 장중에 받은 그날 값은 upsert로 덮어쓴다.
+            since = stored[-1].day if stored else None
+            bars, full = self._prices.prices(sec, since)
+            store.save_prices(sec, bars, replace=full)
 
-            since_year = None
+            period_since = share_since = None
             if sec.market == "KR":
                 years = [p.fiscal_year for p in store.load_raw_periods(sec)]
-                since_year = max(years) if years else None
+                period_since = max(years) if years else None
+                share_years = [s.day.year for s in store.load_shares(sec)]
+                share_since = max(share_years) if share_years else None
             provider = self._fundamentals[sec.market]
-            store.save_raw_periods(sec, provider.raw_periods(sec, since_year))
-            store.save_shares(sec, provider.share_counts(sec, since_year))
+            store.save_raw_periods(sec, provider.raw_periods(sec, period_since))
+            store.save_shares(sec, provider.share_counts(sec, share_since))
         except Exception as exc:  # noqa: BLE001 - recorded, never propagated
             store.set_fetch_error(sec, _message(exc))
             return

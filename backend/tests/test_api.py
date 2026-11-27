@@ -163,3 +163,32 @@ def test_import_is_lazy_and_default_app_builds_service_on_first_request(monkeypa
     TestClient(a).get("/api/search")
     TestClient(a).get("/api/search")
     assert calls == [1]
+
+
+def test_failed_refresh_is_not_rescheduled_on_every_detail_call():
+    now = [T0]
+    fund = FakeFund(error=ProviderError("DART 서버에 연결할 수 없습니다."))
+    c, svc, store, _, prices = client_for(fund=fund, now=lambda: now[0])
+    c.get("/api/securities/KR/005930")  # first load: prices ok, fundamentals fail
+    n = len(prices.calls)
+    for minutes in (0, 1, 5, 9):
+        now[0] = T0 + timedelta(minutes=minutes)
+        body = c.get("/api/securities/KR/005930").json()
+        assert body["status"]["refreshing"] is False
+    assert len(prices.calls) == n
+    now[0] = T0 + timedelta(minutes=11)
+    assert c.get("/api/securities/KR/005930").json()["status"]["refreshing"] is True
+    assert len(prices.calls) == n + 1
+
+
+def test_us_placeholder_notice_under_search():
+    from app.main import UnavailableFundamentals
+
+    store = Store(":memory:")
+    svc = StockService(store, {"KR": FakeFund(), "US": UnavailableFundamentals()}, FakePrices(), now=lambda: T0)
+    body = TestClient(create_app(svc)).get("/api/search", params={"q": "삼성"}).json()
+    assert [r["code"] for r in body["results"]] == ["005930"]
+    assert body["notice"] == "미국 종목은 아직 지원하지 않습니다."
+    for call in (lambda: UnavailableFundamentals().raw_periods(AAPL), lambda: UnavailableFundamentals().share_counts(AAPL)):
+        with pytest.raises(ProviderError, match="^미국 종목은 아직 지원하지 않습니다.$"):
+            call()

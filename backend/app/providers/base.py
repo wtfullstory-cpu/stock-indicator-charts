@@ -23,6 +23,9 @@ class FundamentalsProvider(Protocol):
 
 
 class PriceProvider(Protocol):
-    last_was_full: bool
+    def prices(
+        self, sec: Security, since: date | None
+    ) -> tuple[list[PriceBar], bool]: ...
 
-    def prices(self, sec: Security, since: date | None) -> list[PriceBar]: ...
+    # 반환값 (bars, full): full이면 bars가 전체 이력이므로 저장된 주가를 모두 바꿔야 한다.
+    # False면 since부터의 증분이다.
