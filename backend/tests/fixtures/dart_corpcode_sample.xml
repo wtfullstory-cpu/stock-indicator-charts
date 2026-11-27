@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<result>
+  <status>000</status>
+  <message>정상</message>
+  <list>
+    <corp_code>00126380</corp_code>
+    <corp_name>삼성전자</corp_name>
+    <corp_eng_name>SAMSUNG ELECTRONICS CO,.LTD</corp_eng_name>
+    <stock_code>005930</stock_code>
+    <modify_date>20251201</modify_date>
+  </list>
+  <list>
+    <corp_code>00260985</corp_code>
+    <corp_name>한빛네트</corp_name>
+    <corp_eng_name>HanbitNet, Inc.</corp_eng_name>
+    <stock_code>036720</stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00264529</corp_code>
+    <corp_name>엔플렉스</corp_name>
+    <corp_eng_name>Nplex,Inc.</corp_eng_name>
+    <stock_code>040130</stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00358545</corp_code>
+    <corp_name>동서정보기술</corp_name>
+    <corp_eng_name>Dong Seo Information Technology Co., Ltd.</corp_eng_name>
+    <stock_code>055000</stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00231567</corp_code>
+    <corp_name>애드모바일</corp_name>
+    <corp_eng_name> </corp_eng_name>
+    <stock_code>032600</stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00359614</corp_code>
+    <corp_name>리더컴</corp_name>
+    <corp_eng_name>LEADER COMM.Co.,Ltd</corp_eng_name>
+    <stock_code>056140</stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00153551</corp_code>
+    <corp_name>허메스홀딩스</corp_name>
+    <corp_eng_name>Hermesholdings Co.,LTD</corp_eng_name>
+    <stock_code>012400</stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00344746</corp_code>
+    <corp_name>유티엑스</corp_name>
+    <corp_eng_name>UTX CO.,LTD.</corp_eng_name>
+    <stock_code>045880</stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00261188</corp_code>
+    <corp_name>글로포스트</corp_name>
+    <corp_eng_name>Glopost CO., Ltd.</corp_eng_name>
+    <stock_code>037830</stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00268020</corp_code>
+    <corp_name>쏠라엔텍</corp_name>
+    <corp_eng_name>SOLAR &amp; TECH CO., LTD.</corp_eng_name>
+    <stock_code>030390</stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00434003</corp_code>
+    <corp_name>다코</corp_name>
+    <corp_eng_name>Daco corporation</corp_eng_name>
+    <stock_code> </stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00430964</corp_code>
+    <corp_name>굿앤엘에스</corp_name>
+    <corp_eng_name>Good &amp; LS Co.,Ltd.</corp_eng_name>
+    <stock_code> </stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00388953</corp_code>
+    <corp_name>크레디피아제이십오차유동화전문회사</corp_name>
+    <corp_eng_name>Credipia 25th Asset Securitization Specialty L.L.C</corp_eng_name>
+    <stock_code> </stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00179984</corp_code>
+    <corp_name>연방건설산업</corp_name>
+    <corp_eng_name>youn bao</corp_eng_name>
+    <stock_code> </stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00420143</corp_code>
+    <corp_name>브룩스피알아이오토메이션잉크</corp_name>
+    <corp_eng_name>BROOKS-PRI Automation, Inc.</corp_eng_name>
+    <stock_code> </stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00401111</corp_code>
+    <corp_name>매경아이비아이</corp_name>
+    <corp_eng_name>Maekyung International Business Incubator</corp_eng_name>
+    <stock_code> </stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00435534</corp_code>
+    <corp_name>캐드뱅크</corp_name>
+    <corp_eng_name>CADBANK</corp_eng_name>
+    <stock_code> </stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00430186</corp_code>
+    <corp_name>엠와이오피삼차유동화전문유한회사</corp_name>
+    <corp_eng_name>MYOP III Securitization L.L.C.</corp_eng_name>
+    <stock_code> </stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00430201</corp_code>
+    <corp_name>엠와이오피이차유동화전문유한회사</corp_name>
+    <corp_eng_name>MYOP II Securitization L.L.C.</corp_eng_name>
+    <stock_code> </stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+  <list>
+    <corp_code>00430210</corp_code>
+    <corp_name>엠와이오피일차유동화전문유한회사</corp_name>
+    <corp_eng_name>MYOP I Securitization L.L.C.</corp_eng_name>
+    <stock_code> </stock_code>
+    <modify_date>20170630</modify_date>
+  </list>
+</result>
