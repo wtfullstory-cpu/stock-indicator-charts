@@ -72,6 +72,8 @@ class YFinancePriceProvider:
             (d, float(c)) for d, c in closes if c is not None and not math.isnan(c)
         )
         if not clean:
+            if since is not None and not self.last_was_full:
+                return []
             raise ProviderError(_MESSAGE)
         split_list = sorted(splits)
 

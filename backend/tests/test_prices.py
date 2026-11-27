@@ -108,3 +108,10 @@ def test_incremental_with_no_new_data_returns_empty():
     prov = YFinancePriceProvider(download=fake({"AAPL": ([(D1, 50.0)], [])}, []))
     assert prov.prices(US, D3) == []
     assert prov.last_was_full is False
+
+
+def test_incremental_with_only_nan_rows_returns_empty():
+    data = {"AAPL": ([(D1, 50.0), (D3, float("nan"))], [])}
+    prov = YFinancePriceProvider(download=fake(data, []))
+    assert prov.prices(US, D3) == []
+    assert prov.last_was_full is False
