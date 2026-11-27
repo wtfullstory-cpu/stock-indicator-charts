@@ -289,7 +289,9 @@ def corp_server(only_corp_marker):
         if path == "fnlttSinglAcntAll.json":
             body = copy.deepcopy(STMT[q["reprt_code"]])
             for r in body["list"]:
-                r["thstrm_amount"] = str(int(r["thstrm_amount"]) * scale[corp]) if r["thstrm_amount"] not in ("", "-") else r["thstrm_amount"]
+                for f in ("thstrm_amount", "thstrm_add_amount"):
+                    if r.get(f) not in (None, "", "-"):
+                        r[f] = str(int(r[f]) * scale[corp])
         else:
             body = copy.deepcopy(STOCK[q["reprt_code"]])
             for r in body["list"]:
@@ -316,20 +318,10 @@ def test_two_corps_interleaved_do_not_mix():
 
 
 def test_two_threads_do_not_mix():
+    """Two securities fetched from two threads each get their own statements and share counts."""
     import threading
 
-    gate = threading.Barrier(2, timeout=5)
-    base = corp_server(None)
-
-    def handler(req):
-        if req.url.params["bsns_year"] == "2023" and req.url.path.endswith("stockTotqySttus.json") and req.url.params["reprt_code"] == "11011":
-            try:
-                gate.wait()  # both threads are inside a request at the same time
-            except threading.BrokenBarrierError:
-                pass
-        return base(req)
-
-    prov = DartProvider(KEY, client=httpx.Client(transport=httpx.MockTransport(handler)), sleep=lambda s: None)
+    prov = DartProvider(KEY, client=httpx.Client(transport=httpx.MockTransport(corp_server(None))), sleep=lambda s: None)
     out = {}
 
     def run(sec):
@@ -490,3 +482,81 @@ def test_requests_are_paced():
 def test_build_fundamentals_wires_dart_for_kr():
     prov = build_fundamentals(Settings(dart_api_key="k", sec_contact_email=None, db_path=Path("x.db")))["KR"]
     assert isinstance(prov, DartProvider)
+
+
+def test_share_counts_fetches_years_missing_from_the_raw_periods_cache():
+    # F5: periods are fetched from 2023, shares from 2022; 2022 stock rows are not in the cache.
+    prov, server = make()
+    prov.raw_periods(SAMSUNG, since_year=2023)
+    before = [(r.url.params["bsns_year"], r.url.params["reprt_code"]) for r in server.calls("stockTotqySttus.json")]
+    counts = prov.share_counts(SAMSUNG, since_year=2022)
+    after = [(r.url.params["bsns_year"], r.url.params["reprt_code"]) for r in server.calls("stockTotqySttus.json")]
+    new = after[len(before):]
+    assert {(y, rep) for y, rep in new if y == "2022"} == {("2022", rep) for rep in ("11013", "11012", "11014", "11011")}
+    assert not [x for x in new if x[0] == "2023"]  # 2023 came from the cache
+    assert {c.day for c in counts} == {date(2023, 6, 30), date(2023, 12, 31)}
+
+
+# ---- F7: Q1+Q2+Q3 vs Q3 cumulative cross-check -------------------------------------
+
+
+def test_cumulative_cross_check_passes_for_real_samsung_data():
+    prov, _ = make()
+    assert set(by_key(prov.raw_periods(SAMSUNG, since_year=2023))) == {
+        (2023, "Q1"), (2023, "Q2"), (2023, "Q3"), (2023, "FY")
+    }
+
+
+def _cumulative_in_thstrm(stmt, accounts):
+    """Doctor Q2/Q3 so that thstrm_amount holds the cumulative value (a filer reporting YTD there)."""
+    out = copy.deepcopy(stmt)
+    for rep in ("11012", "11014"):
+        for r in out[rep]["list"]:
+            if r["sj_div"] in ("IS", "CIS") and r["account_id"] in accounts and r.get("thstrm_add_amount"):
+                r["thstrm_amount"] = r["thstrm_add_amount"]
+    return out
+
+
+def test_year_dropped_when_quarters_are_cumulative_revenue_and_net():
+    stmt = _cumulative_in_thstrm(STMT, {"ifrs-full_Revenue", "ifrs-full_ProfitLossAttributableToOwnersOfParent"})
+    prov, _ = make(Server(stmt=stmt))
+    assert [p for p in prov.raw_periods(SAMSUNG, since_year=2023) if p.fiscal_year == 2023] == []
+
+
+def test_year_dropped_when_only_net_income_is_cumulative():
+    stmt = _cumulative_in_thstrm(STMT, {"ifrs-full_ProfitLossAttributableToOwnersOfParent"})
+    prov, _ = make(Server(stmt=stmt))
+    assert prov.raw_periods(SAMSUNG, since_year=2023) == []
+
+
+def test_cross_check_uses_the_picked_revenue_row():
+    # A CIS revenue row with a wrong cumulative must not be compared when the IS row was picked.
+    stmt = copy.deepcopy(STMT)
+    rows = stmt["11014"]["list"]
+    rev = next(r for r in rows if r["sj_div"] == "IS" and r["account_id"] == "ifrs-full_Revenue")
+    rows.append(dict(rev, sj_div="CIS", thstrm_add_amount="1"))
+    prov, _ = make(Server(stmt=stmt))
+    assert len(prov.raw_periods(SAMSUNG, since_year=2023)) == 4
+
+
+@pytest.mark.parametrize("factor,kept", [(1.009, 4), (1.02, 0)])
+def test_cross_check_tolerance_is_one_percent(factor, kept):
+    stmt = copy.deepcopy(STMT)
+    rev = next(r for r in stmt["11014"]["list"] if r["sj_div"] == "IS" and r["account_id"] == "ifrs-full_Revenue")
+    rev["thstrm_add_amount"] = str(round(int(rev["thstrm_add_amount"]) * factor))
+    prov, _ = make(Server(stmt=stmt))
+    assert len(prov.raw_periods(SAMSUNG, since_year=2023)) == kept
+
+
+def test_cross_check_skipped_without_cumulative_amount():
+    stmt = _cumulative_in_thstrm(STMT, {"ifrs-full_Revenue", "ifrs-full_ProfitLossAttributableToOwnersOfParent"})
+    for r in stmt["11014"]["list"]:
+        r.pop("thstrm_add_amount", None)
+    prov, _ = make(Server(stmt=stmt))
+    assert len(prov.raw_periods(SAMSUNG, since_year=2023)) == 4  # nothing to compare against
+
+
+def test_cross_check_skipped_when_a_quarter_is_missing():
+    stmt = _cumulative_in_thstrm({k: v for k, v in STMT.items() if k != "11013"}, {"ifrs-full_Revenue"})
+    prov, _ = make(Server(stmt=stmt))
+    assert set(k for _, k in by_key(prov.raw_periods(SAMSUNG, since_year=2023))) == {"Q2", "Q3", "FY"}

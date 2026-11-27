@@ -49,8 +49,8 @@ def _parse_day(value) -> date | None:
         return None
 
 
-def _pick(rows: list[dict], account: str, sj_divs: tuple[str, ...]) -> float | None:
-    """First parsable value of an IFRS account, trying sj_divs in order of preference.
+def _pick_row(rows: list[dict], account: str, sj_divs: tuple[str, ...]) -> dict | None:
+    """First row of an IFRS account with a parsable thstrm_amount, trying sj_divs in order.
 
     `account` is the bare name (e.g. "Revenue"); reports before 2019 Q3 use the
     prefix "ifrs_", later ones "ifrs-full_". dart_ accounts are given in full.
@@ -59,10 +59,27 @@ def _pick(rows: list[dict], account: str, sj_divs: tuple[str, ...]) -> float | N
     for sj in sj_divs:
         for r in rows:
             if r.get("sj_div") == sj and r.get("account_id") in ids:
-                v = parse_amount(r.get("thstrm_amount"))
-                if v is not None:
-                    return v
+                if parse_amount(r.get("thstrm_amount")) is not None:
+                    return r
     return None
+
+
+def _amount(row: dict | None, field: str = "thstrm_amount") -> float | None:
+    return None if row is None else parse_amount(row.get(field))
+
+
+def _pick(rows: list[dict], account: str, sj_divs: tuple[str, ...]) -> float | None:
+    return _amount(_pick_row(rows, account, sj_divs))
+
+
+def _cumulative_ok(quarters: list[float | None], cumulative: float | None) -> bool:
+    """Q1+Q2+Q3 must match the Q3 report's year-to-date amount within 1%.
+
+    Skipped (True) when a quarter or the cumulative amount is missing.
+    """
+    if cumulative is None or any(q is None for q in quarters):
+        return True
+    return abs(sum(quarters) - cumulative) <= 0.01 * abs(cumulative)
 
 
 class DartProvider:
@@ -209,17 +226,20 @@ class DartProvider:
         seen_ends: set[date] = set()
         seen_keys: set[tuple[int, str]] = set()
         for year in self._years(since_year):
+            # Q3 report's year-to-date amounts, from the same rows as the picked values
+            q3_cumulative: dict[str, float | None] = {}
             for reprt, (kind, month, day) in REPORTS.items():
                 rows = self._statements(sec.provider_id, year, reprt)
                 if not rows:
                     continue
                 flow = ("IS", "CIS")
                 bs = ("BS",)
-                revenue = _pick(rows, "Revenue", flow)
+                revenue_row = _pick_row(rows, "Revenue", flow)
+                net_row = _pick_row(rows, "ProfitLossAttributableToOwnersOfParent", flow)
+                if net_row is None:
+                    net_row = _pick_row(rows, "ProfitLoss", flow)
+                revenue, net = _amount(revenue_row), _amount(net_row)
                 op = _pick(rows, "dart_OperatingIncomeLoss", flow)
-                net = _pick(rows, "ProfitLossAttributableToOwnersOfParent", flow)
-                if net is None:
-                    net = _pick(rows, "ProfitLoss", flow)
                 total_equity = _pick(rows, "Equity", bs)
                 equity = _pick(rows, "EquityAttributableToOwnersOfParent", bs)
                 if equity is None:
@@ -239,10 +259,29 @@ class DartProvider:
                     continue
                 seen_ends.add(period_end)
                 seen_keys.add((year, kind))
+                if kind == "Q3":
+                    q3_cumulative = {
+                        "revenue": _amount(revenue_row, "thstrm_add_amount"),
+                        "net_income": _amount(net_row, "thstrm_add_amount"),
+                    }
                 out.append(
                     RawPeriod(year, kind, period_end, filed, revenue, op, net, equity, total_equity, liabilities)
                 )
+            if not self._quarters_consistent(out, year, q3_cumulative):
+                # thstrm_amount is not the 3-month value for this filer/year: a wrong Q4
+                # and TTM would follow, so the whole fiscal year is left out.
+                out = [p for p in out if p.fiscal_year != year]
         return out
+
+    @staticmethod
+    def _quarters_consistent(out: list[RawPeriod], year: int, q3_cumulative: dict) -> bool:
+        by_kind = {p.kind: p for p in out if p.fiscal_year == year}
+        if not all(k in by_kind for k in ("Q1", "Q2", "Q3")):
+            return True
+        return all(
+            _cumulative_ok([getattr(by_kind[k], field) for k in ("Q1", "Q2", "Q3")], q3_cumulative.get(field))
+            for field in ("revenue", "net_income")
+        )
 
     def share_counts(self, sec: Security, since_year: int | None = None) -> list[ShareCount]:
         self._require_key()
