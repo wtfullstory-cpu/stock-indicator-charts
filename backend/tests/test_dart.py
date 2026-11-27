@@ -69,6 +69,7 @@ class Server:
 
 def make(server=None, key=KEY, **kw):
     server = server or Server()
+    kw.setdefault("sleep", lambda s: None)
     return DartProvider(key, client=httpx.Client(transport=httpx.MockTransport(server)), **kw), server
 
 
@@ -80,7 +81,7 @@ def test_list_securities_only_listed():
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("CORPCODE.xml", (FIX / "dart_corpcode_sample.xml").read_bytes())
-    prov = DartProvider(KEY, client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=buf.getvalue()))))
+    prov = DartProvider(KEY, client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=buf.getvalue()))), sleep=lambda s: None)
     secs = prov.list_securities()
     assert secs and all(s.market == "KR" and s.currency == "KRW" and len(s.code) == 6 for s in secs)
     assert Security("KR", "005930", "삼성전자", "KRW", "00126380") in secs
@@ -329,7 +330,7 @@ def test_key_sent_as_crtfc_key_and_never_in_error_messages():
         lambda r: httpx.Response(200, json={"status": "800"}),
     ]
     for handler in cases:
-        p = DartProvider(KEY, client=httpx.Client(transport=httpx.MockTransport(handler)))
+        p = DartProvider(KEY, client=httpx.Client(transport=httpx.MockTransport(handler)), sleep=lambda s: None)
         for call in (lambda: p.raw_periods(SAMSUNG, since_year=2023), lambda: p.share_counts(SAMSUNG, since_year=2023), p.list_securities):
             with pytest.raises(ProviderError) as e:
                 call()
@@ -338,20 +339,24 @@ def test_key_sent_as_crtfc_key_and_never_in_error_messages():
 
 
 def test_requests_are_paced():
-    prov, server = make()
-    times = []
-    orig = prov._client.get
+    events = []
+    server = Server()
 
-    def spy(*a, **k):
-        import time
+    def handler(req):
+        events.append("req")
+        return server(req)
 
-        times.append(time.monotonic())
-        return orig(*a, **k)
-
-    prov._client.get = spy
+    prov = DartProvider(
+        KEY,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda s: events.append(("sleep", s)),
+    )
     prov.raw_periods(SAMSUNG, since_year=date.today().year)
-    assert len(times) >= 4
-    assert all(b - a >= 0.045 for a, b in zip(times, times[1:]))
+    reqs = events.count("req")
+    sleeps = [e[1] for e in events if e != "req"]
+    assert reqs >= 4 and len(sleeps) == reqs - 1
+    assert all(d >= 0.05 for d in sleeps)
+    assert events[0] == "req" and all(a == "req" or b == "req" for a, b in zip(events, events[1:]))
 
 
 def test_build_fundamentals_wires_dart_for_kr():

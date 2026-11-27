@@ -64,11 +64,13 @@ class DartProvider:
         api_key: str | None,
         first_year: int = 2016,
         client: httpx.Client | None = None,
+        sleep=time.sleep,
     ):
         self._key = api_key
         self._first_year = first_year
         self._client = client or httpx.Client(timeout=TIMEOUT)
-        self._last_call = 0.0
+        self._sleep = sleep
+        self._called = False
         self._cache_corp: str | None = None
         self._cache: dict[tuple, list[dict] | None] = {}
 
@@ -81,17 +83,15 @@ class DartProvider:
 
     def _get(self, path: str, params: dict) -> httpx.Response:
         key = self._require_key()
-        wait = MIN_INTERVAL - (time.monotonic() - self._last_call)
-        if wait > 0:
-            time.sleep(wait)
+        if self._called:
+            self._sleep(MIN_INTERVAL)  # pace: at least 0.05s between requests
+        self._called = True
         try:
             resp = self._client.get(
                 f"{BASE}/{path}", params={"crtfc_key": key, **params}, timeout=TIMEOUT
             )
         except httpx.HTTPError:
             raise ProviderError(_MSG_CONNECT) from None
-        finally:
-            self._last_call = time.monotonic()
         if resp.status_code != 200:
             raise ProviderError(_MSG_FAIL)
         return resp
