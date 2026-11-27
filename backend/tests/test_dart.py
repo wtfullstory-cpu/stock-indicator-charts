@@ -250,14 +250,142 @@ def test_stock_endpoint_called_once_per_report_for_both_methods():
     assert ("2023", "11011") in reqs
 
 
-def test_cache_resets_for_another_corp():
+def test_share_counts_alone_works():
+    prov, server = make()
+    assert len(prov.share_counts(SAMSUNG, since_year=2023)) == 2
+    assert server.calls("stockTotqySttus.json") and not server.calls("fnlttSinglAcntAll.json")
+
+
+def test_share_counts_consumes_the_cache():
     prov, server = make()
     prov.raw_periods(SAMSUNG, since_year=2023)
+    prov.share_counts(SAMSUNG, since_year=2023)
     n = len(server.calls("stockTotqySttus.json"))
-    other = Security("KR", "000660", "SK하이닉스", "KRW", "00164779")
-    prov.raw_periods(other, since_year=2023)
-    assert len(server.calls("stockTotqySttus.json")) > n
-    assert {r.url.params["corp_code"] for r in server.requests} == {"00126380", "00164779"}
+    prov.share_counts(SAMSUNG, since_year=2023)  # entry was popped: fetched again
+    assert len(server.calls("stockTotqySttus.json")) == 2 * n
+
+
+def test_second_raw_periods_rerequests_everything():
+    stmt = {k: v for k, v in STMT.items() if k != "11014"}
+    server = Server(stmt=stmt)
+    prov, _ = make(server)
+    assert (2023, "Q3") not in by_key(prov.raw_periods(SAMSUNG, since_year=2023))
+    server.stmt = STMT  # the Q3 filing appears
+    server.requests.clear()
+    assert (2023, "Q3") in by_key(prov.raw_periods(SAMSUNG, since_year=2023))
+    assert server.calls("fnlttSinglAcntAll.json") and server.calls("stockTotqySttus.json")
+
+
+def corp_server(only_corp_marker):
+    """Serves fixture data whose revenue/share counts are scaled per corp_code."""
+    scale = {"00126380": 1, "00164779": 2}
+
+    def handler(req):
+        q = req.url.params
+        corp = q["corp_code"]
+        if q["bsns_year"] != "2023":
+            return httpx.Response(200, json=NO_DATA)
+        path = req.url.path.rsplit("/", 1)[-1]
+        if path == "fnlttSinglAcntAll.json":
+            body = copy.deepcopy(STMT[q["reprt_code"]])
+            for r in body["list"]:
+                r["thstrm_amount"] = str(int(r["thstrm_amount"]) * scale[corp]) if r["thstrm_amount"] not in ("", "-") else r["thstrm_amount"]
+        else:
+            body = copy.deepcopy(STOCK[q["reprt_code"]])
+            for r in body["list"]:
+                if r["istc_totqy"] != "-":
+                    r["istc_totqy"] = f"{int(r['istc_totqy'].replace(',', '')) * scale[corp]:,}"
+        return httpx.Response(200, json=body)
+
+    return handler
+
+
+HYNIX = Security("KR", "000660", "SK하이닉스", "KRW", "00164779")
+
+
+def test_two_corps_interleaved_do_not_mix():
+    prov = DartProvider(KEY, client=httpx.Client(transport=httpx.MockTransport(corp_server(None))), sleep=lambda s: None)
+    a = prov.raw_periods(SAMSUNG, since_year=2023)
+    b = prov.raw_periods(HYNIX, since_year=2023)
+    sa = prov.share_counts(SAMSUNG, since_year=2023)  # Samsung's cache entry must not be Hynix's
+    sb = prov.share_counts(HYNIX, since_year=2023)
+    assert by_key(a)[(2023, "FY")].revenue == 258_935_494_000_000
+    assert by_key(b)[(2023, "FY")].revenue == 2 * 258_935_494_000_000
+    assert {c.shares for c in sa} == {6_792_669_250}
+    assert {c.shares for c in sb} == {2 * 6_792_669_250}
+
+
+def test_two_threads_do_not_mix():
+    import threading
+
+    gate = threading.Barrier(2, timeout=5)
+    base = corp_server(None)
+
+    def handler(req):
+        if req.url.params["bsns_year"] == "2023" and req.url.path.endswith("stockTotqySttus.json") and req.url.params["reprt_code"] == "11011":
+            try:
+                gate.wait()  # both threads are inside a request at the same time
+            except threading.BrokenBarrierError:
+                pass
+        return base(req)
+
+    prov = DartProvider(KEY, client=httpx.Client(transport=httpx.MockTransport(handler)), sleep=lambda s: None)
+    out = {}
+
+    def run(sec):
+        out[sec.code] = (prov.raw_periods(sec, since_year=2023), prov.share_counts(sec, since_year=2023))
+
+    ts = [threading.Thread(target=run, args=(s,)) for s in (SAMSUNG, HYNIX)]
+    [t.start() for t in ts]
+    [t.join(10) for t in ts]
+    for sec, k in ((SAMSUNG, 1), (HYNIX, 2)):
+        raw, shares = out[sec.code]
+        assert by_key(raw)[(2023, "FY")].revenue == k * 258_935_494_000_000
+        assert {c.shares for c in shares} == {k * 6_792_669_250}
+
+
+def _legacy(stmt):
+    out = copy.deepcopy(stmt)
+    for rep in out.values():
+        for r in rep["list"]:
+            r["account_id"] = r["account_id"].replace("ifrs-full_", "ifrs_")
+    return out
+
+
+def test_legacy_ifrs_prefix_accounts_are_matched():
+    prov, _ = make(Server(stmt=_legacy(STMT)))
+    by = by_key(prov.raw_periods(SAMSUNG, since_year=2023))
+    fy = by[(2023, "FY")]
+    assert fy.revenue == 258_935_494_000_000
+    assert fy.operating_income == 6_566_976_000_000
+    assert fy.net_income == 14_473_401_000_000
+    assert fy.equity == 353_233_775_000_000
+    assert fy.total_equity == 363_677_865_000_000
+    assert fy.total_liabilities == 92_228_115_000_000
+    assert by[(2023, "Q2")].revenue == 60_005_533_000_000
+
+
+def test_legacy_prefix_keeps_sj_div_rules_and_fallbacks():
+    stmt = _legacy(STMT)
+    rows = stmt["11011"]["list"]
+    sce = next(r for r in rows if r["sj_div"] == "SCE" and r["account_id"] == "ifrs_Equity")
+    rows.insert(0, dict(sce, thstrm_amount="2"))
+    rows.insert(0, dict(sce, sj_div="CF", account_id="ifrs_Revenue", thstrm_amount="4"))
+    stmt["11011"]["list"] = [r for r in rows if r["account_id"] not in ("ifrs_ProfitLossAttributableToOwnersOfParent", "ifrs_EquityAttributableToOwnersOfParent")]
+    prov, _ = make(Server(stmt=stmt))
+    fy = by_key(prov.raw_periods(SAMSUNG, since_year=2023))[(2023, "FY")]
+    profit_is = next(r for r in STMT["11011"]["list"] if r["sj_div"] == "IS" and r["account_id"] == "ifrs-full_ProfitLoss")
+    assert fy.revenue == 258_935_494_000_000
+    assert fy.total_equity == 363_677_865_000_000 and fy.equity == fy.total_equity
+    assert fy.net_income == float(profit_is["thstrm_amount"])
+
+
+def test_httpx_logger_does_not_log_requests():
+    import logging
+
+    logging.getLogger("httpx").setLevel(logging.INFO)
+    make()
+    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
 
 
 def test_since_year_limits_requested_years():

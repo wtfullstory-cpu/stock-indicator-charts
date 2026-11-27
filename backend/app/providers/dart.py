@@ -1,4 +1,6 @@
 import io
+import logging
+import threading
 import time
 import xml.etree.ElementTree as ET
 import zipfile
@@ -47,11 +49,16 @@ def _parse_day(value) -> date | None:
         return None
 
 
-def _pick(rows: list[dict], account_id: str, sj_divs: tuple[str, ...]) -> float | None:
-    """First parsable value of account_id, trying sj_divs in order of preference."""
+def _pick(rows: list[dict], account: str, sj_divs: tuple[str, ...]) -> float | None:
+    """First parsable value of an IFRS account, trying sj_divs in order of preference.
+
+    `account` is the bare name (e.g. "Revenue"); reports before 2019 Q3 use the
+    prefix "ifrs_", later ones "ifrs-full_". dart_ accounts are given in full.
+    """
+    ids = {account} if account.startswith("dart_") else {f"ifrs-full_{account}", f"ifrs_{account}"}
     for sj in sj_divs:
         for r in rows:
-            if r.get("sj_div") == sj and r.get("account_id") == account_id:
+            if r.get("sj_div") == sj and r.get("account_id") in ids:
                 v = parse_amount(r.get("thstrm_amount"))
                 if v is not None:
                     return v
@@ -71,8 +78,13 @@ class DartProvider:
         self._client = client or httpx.Client(timeout=TIMEOUT)
         self._sleep = sleep
         self._called = False
-        self._cache_corp: str | None = None
-        self._cache: dict[tuple, list[dict] | None] = {}
+        self._req_lock = threading.Lock()  # serialises pacing sleep + request
+        # corp_code -> {(bsns_year, reprt_code): stockTotqySttus rows}, handed from
+        # raw_periods to the share_counts call that follows; never used twice.
+        self._stock_cache: dict[str, dict[tuple[str, str], list[dict] | None]] = {}
+        self._cache_lock = threading.Lock()
+        # httpx logs full request URLs (including crtfc_key) at INFO level.
+        logging.getLogger("httpx").setLevel(logging.WARNING)
 
     # ---- HTTP -------------------------------------------------------------
 
@@ -83,15 +95,16 @@ class DartProvider:
 
     def _get(self, path: str, params: dict) -> httpx.Response:
         key = self._require_key()
-        if self._called:
-            self._sleep(MIN_INTERVAL)  # pace: at least 0.05s between requests
-        self._called = True
-        try:
-            resp = self._client.get(
-                f"{BASE}/{path}", params={"crtfc_key": key, **params}, timeout=TIMEOUT
-            )
-        except httpx.HTTPError:
-            raise ProviderError(_MSG_CONNECT) from None
+        with self._req_lock:
+            if self._called:
+                self._sleep(MIN_INTERVAL)  # pace: at least 0.05s between requests
+            self._called = True
+            try:
+                resp = self._client.get(
+                    f"{BASE}/{path}", params={"crtfc_key": key, **params}, timeout=TIMEOUT
+                )
+            except httpx.HTTPError:
+                raise ProviderError(_MSG_CONNECT) from None
         if resp.status_code != 200:
             raise ProviderError(_MSG_FAIL)
         return resp
@@ -108,23 +121,14 @@ class DartProvider:
         raise ProviderError(_MSG_FAIL)
 
     def _json_rows(self, path: str, params: dict) -> list[dict] | None:
-        """Cached per (endpoint, params); None means 'no data' (status 013)."""
-        corp = params["corp_code"]
-        if corp != self._cache_corp:
-            self._cache_corp = corp
-            self._cache = {}
-        ck = (path, params["bsns_year"], params["reprt_code"], params.get("fs_div"))
-        if ck in self._cache:
-            return self._cache[ck]
+        """None means 'no data' (status 013)."""
         try:
             body = self._get(path, params).json()
         except ValueError:
             raise ProviderError(_MSG_FAIL) from None
         if not isinstance(body, dict):
             raise ProviderError(_MSG_FAIL)
-        rows = (body.get("list") or []) if self._check_status(str(body.get("status"))) else None
-        self._cache[ck] = rows
-        return rows
+        return (body.get("list") or []) if self._check_status(str(body.get("status"))) else None
 
     def _statements(self, corp: str, year: int, reprt: str) -> list[dict] | None:
         for fs_div in ("CFS", "OFS"):
@@ -136,14 +140,14 @@ class DartProvider:
                 return rows
         return None
 
-    def _stock_rows(self, corp: str, year: int, reprt: str) -> list[dict]:
-        return (
-            self._json_rows(
+    def _stock_rows(self, corp: str, year: int, reprt: str, store: dict) -> list[dict]:
+        key = (str(year), reprt)
+        if key not in store:
+            store[key] = self._json_rows(
                 "stockTotqySttus.json",
                 {"corp_code": corp, "bsns_year": str(year), "reprt_code": reprt},
             )
-            or []
-        )
+        return store[key] or []
 
     def _years(self, since_year: int | None) -> range:
         start = self._first_year if since_year is None else max(self._first_year, since_year)
@@ -198,6 +202,9 @@ class DartProvider:
 
     def raw_periods(self, sec: Security, since_year: int | None = None) -> list[RawPeriod]:
         self._require_key()
+        store: dict = {}
+        with self._cache_lock:
+            self._stock_cache[sec.provider_id] = store  # replaces any older entry
         out: list[RawPeriod] = []
         seen_ends: set[date] = set()
         seen_keys: set[tuple[int, str]] = set()
@@ -208,16 +215,16 @@ class DartProvider:
                     continue
                 flow = ("IS", "CIS")
                 bs = ("BS",)
-                revenue = _pick(rows, "ifrs-full_Revenue", flow)
+                revenue = _pick(rows, "Revenue", flow)
                 op = _pick(rows, "dart_OperatingIncomeLoss", flow)
-                net = _pick(rows, "ifrs-full_ProfitLossAttributableToOwnersOfParent", flow)
+                net = _pick(rows, "ProfitLossAttributableToOwnersOfParent", flow)
                 if net is None:
-                    net = _pick(rows, "ifrs-full_ProfitLoss", flow)
-                total_equity = _pick(rows, "ifrs-full_Equity", bs)
-                equity = _pick(rows, "ifrs-full_EquityAttributableToOwnersOfParent", bs)
+                    net = _pick(rows, "ProfitLoss", flow)
+                total_equity = _pick(rows, "Equity", bs)
+                equity = _pick(rows, "EquityAttributableToOwnersOfParent", bs)
                 if equity is None:
                     equity = total_equity
-                liabilities = _pick(rows, "ifrs-full_Liabilities", bs)
+                liabilities = _pick(rows, "Liabilities", bs)
                 values = (revenue, op, net, equity, total_equity, liabilities)
                 if all(v is None for v in values):
                     continue
@@ -225,7 +232,7 @@ class DartProvider:
                 filed = _parse_day(f"{rcept[:4]}-{rcept[4:6]}-{rcept[6:8]}")
                 if filed is None:
                     continue
-                period_end = self._stlm_dt(self._stock_rows(sec.provider_id, year, reprt))
+                period_end = self._stlm_dt(self._stock_rows(sec.provider_id, year, reprt, store))
                 if period_end is None:
                     period_end = date(year, month, day)
                 if period_end in seen_ends or (year, kind) in seen_keys:
@@ -239,11 +246,13 @@ class DartProvider:
 
     def share_counts(self, sec: Security, since_year: int | None = None) -> list[ShareCount]:
         self._require_key()
+        with self._cache_lock:
+            store = self._stock_cache.pop(sec.provider_id, {})
         out: list[ShareCount] = []
         seen: set[date] = set()
         for year in self._years(since_year):
             for reprt in REPORTS:
-                rows = self._stock_rows(sec.provider_id, year, reprt)
+                rows = self._stock_rows(sec.provider_id, year, reprt, store)
                 for r in rows:
                     if r.get("se") != "합계":
                         continue
