@@ -1,0 +1,149 @@
+import threading
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from typing import Callable
+
+from app.calc.indicators import INDICATORS, IndicatorMeta, available, compute
+from app.calc.quarters import to_quarters
+from app.models import Market, Security
+from app.providers.base import FundamentalsProvider, PriceProvider, ProviderError
+from app.store import Store
+
+UNKNOWN_ERROR = "데이터를 받는 중 알 수 없는 오류가 발생했습니다."
+_REFRESH_AFTER = timedelta(hours=24)
+_MARKETS: tuple[Market, ...] = ("KR", "US")
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@dataclass(frozen=True)
+class Status:
+    loaded: bool
+    refreshing: bool
+    updated_at: datetime | None
+    error: str | None
+
+
+@dataclass(frozen=True)
+class SeriesResult:
+    dates: list[date]
+    series: dict[str, list[float | None]]
+
+
+def _message(exc: Exception) -> str:
+    return str(exc) if isinstance(exc, ProviderError) else UNKNOWN_ERROR
+
+
+class StockService:
+    def __init__(
+        self,
+        store: Store,
+        fundamentals: dict[Market, FundamentalsProvider],
+        prices: PriceProvider,
+        now: Callable[[], datetime] = utcnow,
+    ):
+        self._store = store
+        self._fundamentals = fundamentals
+        self._prices = prices
+        self._now = now
+        self._guard = threading.Lock()
+        self._locks: dict[tuple[str, str], threading.Lock] = {}
+        self._running: set[tuple[str, str]] = set()
+
+    # --- search ---
+    def search(self, q: str) -> tuple[list[Security], str | None]:
+        notices: list[str] = []
+        for market in _MARKETS:
+            if self._store.securities_count(market) > 0:
+                continue
+            provider = self._fundamentals.get(market)
+            if provider is None:
+                continue
+            try:
+                self._store.replace_securities(market, provider.list_securities())
+            except Exception as exc:  # noqa: BLE001 - never propagate provider failures
+                msg = _message(exc)
+                if msg not in notices:
+                    notices.append(msg)
+        return self._store.search(q), (" ".join(notices) if notices else None)
+
+    # --- load / refresh ---
+    def _lock_for(self, sec: Security) -> threading.Lock:
+        with self._guard:
+            return self._locks.setdefault((sec.market, sec.code), threading.Lock())
+
+    def _has_prices(self, sec: Security) -> bool:
+        return bool(self._store.load_prices(sec))
+
+    def ensure_loaded(self, sec: Security) -> None:
+        if self._has_prices(sec):
+            return
+        with self._lock_for(sec):
+            if self._has_prices(sec):
+                return
+            self._run_fetch(sec)
+
+    def needs_refresh(self, sec: Security) -> bool:
+        at = self._store.fetch_state(sec).fetched_at
+        return at is None or self._now() - at > _REFRESH_AFTER
+
+    def refresh(self, sec: Security) -> None:
+        with self._lock_for(sec):
+            self._run_fetch(sec)
+
+    def _run_fetch(self, sec: Security) -> None:
+        key = (sec.market, sec.code)
+        with self._guard:
+            self._running.add(key)
+        try:
+            self._fetch(sec)
+        finally:
+            with self._guard:
+                self._running.discard(key)
+
+    def _fetch(self, sec: Security) -> None:
+        store = self._store
+        try:
+            stored = store.load_prices(sec)
+            since = stored[-1].day + timedelta(days=1) if stored else None
+            bars = self._prices.prices(sec, since)
+            store.save_prices(sec, bars, replace=bool(self._prices.last_was_full))
+
+            since_year = None
+            if sec.market == "KR":
+                years = [p.fiscal_year for p in store.load_raw_periods(sec)]
+                since_year = max(years) if years else None
+            provider = self._fundamentals[sec.market]
+            store.save_raw_periods(sec, provider.raw_periods(sec, since_year))
+            store.save_shares(sec, provider.share_counts(sec, since_year))
+        except Exception as exc:  # noqa: BLE001 - recorded, never propagated
+            store.set_fetch_error(sec, _message(exc))
+            return
+        store.set_fetch_ok(sec, self._now())
+
+    # --- read side (store only) ---
+    def status(self, sec: Security) -> Status:
+        state = self._store.fetch_state(sec)
+        with self._guard:
+            refreshing = (sec.market, sec.code) in self._running
+        return Status(
+            loaded=self._has_prices(sec),
+            refreshing=refreshing,
+            updated_at=state.fetched_at,
+            error=state.error,
+        )
+
+    def _inputs(self, sec: Security):
+        quarters = to_quarters(self._store.load_raw_periods(sec))
+        return quarters, self._store.load_prices(sec), self._store.load_shares(sec)
+
+    def indicators(self, sec: Security) -> list[tuple[IndicatorMeta, bool]]:
+        ok = available(*self._inputs(sec))
+        return [(m, m.id in ok) for m in INDICATORS]
+
+    def series(self, sec: Security, ids: list[str], start: date | None) -> SeriesResult:
+        quarters, prices, shares = self._inputs(sec)
+        dates, series = compute(ids, quarters, prices, shares, start)
+        return SeriesResult(dates, series)

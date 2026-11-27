@@ -1,0 +1,224 @@
+import threading
+import time
+from datetime import date, datetime, timedelta, timezone
+
+from app.calc.indicators import compute
+from app.calc.quarters import to_quarters
+from app.models import PriceBar, RawPeriod, Security, ShareCount
+from app.providers.base import ProviderError
+from app.service import StockService, UNKNOWN_ERROR
+from app.store import Store
+
+SS = Security("KR", "005930", "삼성전자", "KRW", "1")
+AAPL = Security("US", "AAPL", "Apple Inc.", "USD", "2")
+T0 = datetime(2024, 6, 1, tzinfo=timezone.utc)
+
+
+def bars(start=date(2023, 1, 2), n=500):
+    return [PriceBar(start + timedelta(days=i), 100.0 + i, 100.0 + i) for i in range(n)]
+
+
+def periods():
+    out = []
+    for i, (y, k, pe) in enumerate(
+        [(2022, "Q1", date(2022, 3, 31)), (2022, "Q2", date(2022, 6, 30)),
+         (2022, "Q3", date(2022, 9, 30)), (2022, "Q4", date(2022, 12, 31))]
+    ):
+        kind = "FY" if k == "Q4" else k
+        out.append(RawPeriod(y, kind, pe, pe + timedelta(days=40), 100.0 * (i + 1), 10.0, 5.0, 50.0, 60.0, 30.0))
+    # FY must be cumulative: make it the sum of year so Q4 standalone is valid
+    return out
+
+
+class FakeFund:
+    def __init__(self, error=None, raw=None, shares=None, delay=0.0, kind="KR"):
+        self.error, self.delay, self.kind = error, delay, kind
+        self.raw = periods() if raw is None else raw
+        self.shares = [ShareCount(date(2022, 1, 3), 1000.0)] if shares is None else shares
+        self.calls = []
+        self.listed = 0
+        self.list_error = None
+
+    def list_securities(self):
+        self.listed += 1
+        if self.list_error:
+            raise self.list_error
+        return [SS] if self.kind == "KR" else [AAPL]
+
+    def raw_periods(self, sec, since_year=None):
+        self.calls.append(("raw", since_year))
+        time.sleep(self.delay)
+        if self.error:
+            raise self.error
+        return self.raw
+
+    def share_counts(self, sec, since_year=None):
+        self.calls.append(("shares", since_year))
+        if self.error:
+            raise self.error
+        return self.shares
+
+
+class FakePrices:
+    def __init__(self, data=None, error=None, full=True, delay=0.0):
+        self.data = bars() if data is None else data
+        self.error, self.full, self.delay = error, full, delay
+        self.last_was_full = full
+        self.calls = []
+
+    def prices(self, sec, since):
+        self.calls.append(since)
+        time.sleep(self.delay)
+        if self.error:
+            raise self.error
+        self.last_was_full = self.full if since is None else self.full
+        return [b for b in self.data if since is None or b.day >= since]
+
+
+def make(fund=None, prices=None, now=lambda: T0):
+    store = Store(":memory:")
+    fund = fund or FakeFund()
+    prices = prices or FakePrices()
+    svc = StockService(store, {"KR": fund, "US": FakeFund(kind="US")}, prices, now=now)
+    return svc, store, fund, prices
+
+
+def test_first_load_stores_everything_and_series_matches_compute():
+    svc, store, fund, prices = make()
+    svc.ensure_loaded(SS)
+    assert len(store.load_prices(SS)) == 500
+    assert store.load_raw_periods(SS) and store.load_shares(SS)
+    assert prices.calls == [None] and fund.calls == [("raw", None), ("shares", None)]
+    st = svc.status(SS)
+    assert st.loaded and not st.refreshing and st.error is None and st.updated_at == T0
+    res = svc.series(SS, ["price", "revenue"], None)
+    d, s = compute(["price", "revenue"], to_quarters(store.load_raw_periods(SS)),
+                   store.load_prices(SS), store.load_shares(SS))
+    assert res.dates == d and res.series == s
+
+
+def test_loaded_security_makes_no_provider_calls_for_series():
+    svc, _, fund, prices = make()
+    svc.ensure_loaded(SS)
+    n_p, n_f = len(prices.calls), len(fund.calls)
+    svc.ensure_loaded(SS)
+    svc.series(SS, ["price", "per"], date(2023, 6, 1))
+    svc.indicators(SS)
+    svc.status(SS)
+    assert len(prices.calls) == n_p and len(fund.calls) == n_f
+
+
+def test_needs_refresh_after_24h():
+    clock = [T0]
+    svc, *_ = make(now=lambda: clock[0])
+    assert svc.needs_refresh(SS)  # never fetched
+    svc.ensure_loaded(SS)
+    assert not svc.needs_refresh(SS)
+    clock[0] = T0 + timedelta(hours=23)
+    assert not svc.needs_refresh(SS)
+    clock[0] = T0 + timedelta(hours=25)
+    assert svc.needs_refresh(SS)
+
+
+def test_refresh_requests_prices_since_last_day():
+    svc, store, fund, prices = make(prices=FakePrices(full=False))
+    svc.ensure_loaded(SS)
+    last = store.load_prices(SS)[-1].day
+    prices.data = prices.data + [PriceBar(last + timedelta(days=1), 1.0, 1.0)]
+    svc.refresh(SS)
+    assert prices.calls[-1] == last + timedelta(days=1)
+    assert len(store.load_prices(SS)) == 501
+    assert fund.calls[-2:] == [("raw", 2022), ("shares", 2022)]  # KR since_year = latest stored year
+
+
+def test_refresh_with_no_new_days_is_success():
+    svc, store, _, prices = make(prices=FakePrices(full=False))
+    svc.ensure_loaded(SS)
+    svc.refresh(SS)
+    assert svc.status(SS).error is None and len(store.load_prices(SS)) == 500
+
+
+def test_refresh_replaces_prices_when_provider_refetched_all():
+    class Refetch(FakePrices):
+        def prices(self, sec, since):
+            self.calls.append(since)
+            self.last_was_full = True
+            return self.data
+
+    svc, store, _, _ = make(prices=Refetch())
+    svc.ensure_loaded(SS)
+    new = [PriceBar(date(2023, 1, 2), 5.0, 10.0), PriceBar(date(2023, 1, 3), 6.0, 12.0)]
+    svc._prices.data = new
+    svc.refresh(SS)
+    assert svc._prices.calls[-1] is not None  # asked incrementally, got everything
+    assert store.load_prices(SS) == new  # replaced, old rows gone
+
+
+def test_fundamentals_failure_keeps_prices_and_sets_error():
+    fund = FakeFund(error=ProviderError("DART_API_KEY 가 없습니다"))
+    svc, store, _, _ = make(fund=fund)
+    svc.ensure_loaded(SS)
+    st = svc.status(SS)
+    assert st.loaded and "DART_API_KEY" in st.error and st.updated_at is None
+    usable = {m.id for m, ok in svc.indicators(SS) if ok}
+    assert usable == {"price"}
+
+
+def test_price_failure_on_first_load_is_not_loaded():
+    svc, store, fund, _ = make(prices=FakePrices(error=ProviderError("가격 서버 오류")))
+    svc.ensure_loaded(SS)
+    st = svc.status(SS)
+    assert not st.loaded and st.error == "가격 서버 오류"
+    assert fund.calls == []
+
+
+def test_unexpected_exception_is_recorded_not_raised():
+    svc, *_ = make(prices=FakePrices(error=RuntimeError("boom")))
+    svc.ensure_loaded(SS)
+    assert svc.status(SS).error == UNKNOWN_ERROR
+
+
+def test_refresh_failure_keeps_cached_series_and_updated_at():
+    svc, store, _, prices = make()
+    svc.ensure_loaded(SS)
+    before = svc.series(SS, ["price"], None)
+    prices.error = ProviderError("일시 오류")
+    svc.refresh(SS)
+    st = svc.status(SS)
+    assert st.error == "일시 오류" and st.updated_at == T0 and st.loaded
+    assert svc.series(SS, ["price"], None) == before
+
+
+def test_search_one_market_down_returns_other_market_with_notice():
+    svc, store, fund, _ = make()
+    fund.list_error = ProviderError("DART 목록을 받지 못했습니다")
+    res, notice = svc.search("a")
+    assert [s.code for s in res] == ["AAPL"] and notice == "DART 목록을 받지 못했습니다"
+    fund.list_error = None
+    res, notice = svc.search("삼성")
+    assert [s.code for s in res] == ["005930"] and notice is None
+    svc.search("삼성")
+    assert fund.listed == 2  # loaded markets are not fetched again
+
+
+def test_new_listing_only_price_available():
+    svc, _, _, _ = make(fund=FakeFund(raw=[], shares=[]))
+    svc.ensure_loaded(SS)
+    st = svc.status(SS)
+    assert st.loaded and st.error is None
+    assert {m.id for m, ok in svc.indicators(SS) if ok} == {"price"}
+
+
+def test_concurrent_ensure_loaded_calls_provider_once():
+    svc, _, fund, prices = make(prices=FakePrices(delay=0.2))
+    seen = []
+    t = [threading.Thread(target=svc.ensure_loaded, args=(SS,)) for _ in range(2)]
+    t[0].start()
+    time.sleep(0.05)
+    seen.append(svc.status(SS).refreshing)
+    t[1].start()
+    for x in t:
+        x.join()
+    assert seen == [True]
+    assert prices.calls == [None]
+    assert fund.calls.count(("raw", None)) == 1
