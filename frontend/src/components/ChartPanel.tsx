@@ -98,15 +98,19 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
 
   // Effective indicators: drop unavailable ones, fall back to per / price.
   const effective = useMemo(() => {
-    if (!info) return panel.indicators;
+    if (!info || !info.status.loaded) return panel.indicators;
     const ok = new Set(info.indicators.filter((i) => i.available).map((i) => i.id));
     const kept = panel.indicators.filter((id) => ok.has(id));
     if (kept.length === 0 && panel.indicators.length > 0) {
-      return ok.has("per") ? ["per"] : ok.has("price") ? ["price"] : [];
+      return ok.has("per") ? ["per"] : ok.has("price") ? ["price"] : panel.indicators;
     }
     return kept;
   }, [info, panel.indicators]);
   const effectiveKey = effective.join(",");
+  const noData =
+    info !== null &&
+    effective.length > 0 &&
+    (!info.status.loaded || !effective.some((id) => info.indicators.some((i) => i.id === id && i.available)));
 
   useEffect(() => {
     if (info && effectiveKey !== panelRef.current.indicators.join(",")) {
@@ -117,7 +121,7 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
 
   // Fetch series.
   useEffect(() => {
-    if (!info || effective.length === 0) return;
+    if (!info || noData || effective.length === 0) return;
     const id = ++reqId.current;
     setDataError(null);
     getSeries(market, code, effective, periodStart(panel.period, new Date())).then(
@@ -129,7 +133,7 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, market, code, panel.period, effectiveKey, seriesKey]);
+  }, [info, noData, market, code, panel.period, effectiveKey, seriesKey]);
 
   // Poll while refreshing.
   const refreshing = status?.refreshing ?? false;
@@ -144,7 +148,7 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
             if (cancelled) return;
             setStatus(s);
             if (s.refreshing) tick();
-            else setSeriesKey((k) => k + 1);
+            else setInfoKey((k) => k + 1);
           },
           () => {
             if (!cancelled) tick();
@@ -213,6 +217,15 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
     );
   } else if (!info) {
     body = <div>{LOADING}</div>;
+  } else if (noData) {
+    body = (
+      <div>
+        {status?.error ?? info.status.error ?? "데이터가 없습니다"}
+        <button className="chart-panel__retry" onClick={() => setInfoKey((k) => k + 1)}>
+          다시 시도
+        </button>
+      </div>
+    );
   } else if (effective.length === 0) {
     body = <div>지표를 선택해 주세요</div>;
   } else if (dataError) {

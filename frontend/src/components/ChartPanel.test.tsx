@@ -71,11 +71,23 @@ test("polls status while refreshing then refetches series", async () => {
   setup(indicators, { ...okStatus, refreshing: true });
   mocked.getStatus.mockResolvedValue(okStatus);
   await waitFor(() => expect(mocked.getSeries).toHaveBeenCalledTimes(1));
+  mocked.getSecurity.mockResolvedValue({ security, indicators, status: okStatus });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(2100);
   });
   expect(mocked.getStatus).toHaveBeenCalledWith("KR", "005930");
+  expect(mocked.getSecurity).toHaveBeenCalledTimes(2);
   await waitFor(() => expect(mocked.getSeries).toHaveBeenCalledTimes(2));
+});
+
+test("failed first load keeps saved indicators and shows no-data message", async () => {
+  const none = indicators.map((i) => ({ ...i, available: false }));
+  const { onChange } = setup(none, { loaded: false, refreshing: false, updated_at: null, error: "갱신 실패" });
+  expect(await screen.findByRole("button", { name: "다시 시도" })).toBeInTheDocument();
+  expect(screen.queryByText("지표를 선택해 주세요")).not.toBeInTheDocument();
+  expect(screen.getAllByText(/갱신 실패/).length).toBeGreaterThan(0);
+  expect(onChange).not.toHaveBeenCalled();
+  expect(mocked.getSeries).not.toHaveBeenCalled();
 });
 
 test("shows retry button when request fails", async () => {
