@@ -242,3 +242,33 @@ def test_negative_total_equity_gives_none_debt_ratio():
     d = date(2024, 3, 1)
     neg = [make_quarter(pe, 10, total_equity=-5) for pe in PERIOD_ENDS]
     assert value("debt_ratio", d, quarters=neg) is None
+
+
+def test_zero_shares_gives_none_valuation_ratios():
+    d = date(2024, 3, 1)
+    shares = [ShareCount(date(2023, 1, 1), 0)]
+    for id_ in ("per", "pbr", "psr", "eps", "bps"):
+        assert value(id_, d, shares=shares) is None
+
+
+def test_zero_close_raw_gives_none_valuation_ratios():
+    d = date(2024, 3, 1)
+    prices = [PriceBar(p.day, 50.0, 0.0) for p in P]
+    for id_ in ("per", "pbr", "psr", "eps", "bps"):
+        assert value(id_, d, prices=prices) is None
+    assert value("net_income", d, prices=prices) == 46
+
+
+def test_non_positive_close_adj_gives_none_price_and_market_cap_ratios():
+    d = date(2024, 3, 1)
+    prices = [PriceBar(p.day, 0.0 if p.day == d else 50.0, 50.0) for p in P]
+    for id_ in ("price", "per", "pbr", "psr"):
+        assert value(id_, d, prices=prices) is None
+    assert value("price", date(2024, 3, 4), prices=prices) == 50
+    assert value("per", date(2024, 3, 4), prices=prices) == pytest.approx(500 / 46)
+
+
+def test_duplicate_ids_keep_grid_length():
+    dates, s = compute(["price", "price", "per"], Q, P, S)
+    assert list(s) == ["price", "per"]
+    assert len(s["price"]) == len(dates) == len(P)

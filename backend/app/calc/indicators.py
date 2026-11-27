@@ -53,7 +53,7 @@ class _Ttm(NamedTuple):
 class _Ctx(NamedTuple):
     """Everything needed to evaluate one indicator on one day."""
 
-    close_adj: float
+    close_adj: float | None  # None when the bar's price is not positive
     quarter: Quarter | None
     ttm: _Ttm | None
     adj_shares: float | None
@@ -113,7 +113,7 @@ def _adjusted_share_counts(
     for sc in shares:
         idx = max(bisect_right(price_days, sc.day) - 1, 0)
         bar = prices[idx]
-        if bar.close_adj == 0:
+        if bar.close_adj <= 0 or bar.close_raw <= 0:
             out.append(None)
         else:
             out.append(sc.shares * (bar.close_raw / bar.close_adj))
@@ -207,6 +207,7 @@ def compute(
     shares: list[ShareCount],
     start: date | None = None,
 ) -> tuple[list[date], dict[str, list[float | None]]]:
+    ids = list(dict.fromkeys(ids))
     unknown = [i for i in ids if i not in _KNOWN_IDS]
     if unknown:
         raise ValueError(f"unknown indicator id: {unknown[0]}")
@@ -246,9 +247,14 @@ def compute(
         if ttm is not None and ttm.ready > d:
             ttm = None  # one of the four quarters was not yet filed
         adj_shares = adj_scs[si] if si >= 0 else None
-        market_cap = None if adj_shares is None else bar.close_adj * adj_shares
+        if adj_shares is not None and adj_shares <= 0:
+            adj_shares = None
+        close_adj = bar.close_adj if bar.close_adj > 0 else None
+        market_cap = (
+            None if adj_shares is None or close_adj is None else close_adj * adj_shares
+        )
 
-        ctx = _Ctx(bar.close_adj, quarter, ttm, adj_shares, market_cap)
+        ctx = _Ctx(close_adj, quarter, ttm, adj_shares, market_cap)
         dates.append(d)
         for id_, fn in funcs:
             series[id_].append(fn(ctx))
