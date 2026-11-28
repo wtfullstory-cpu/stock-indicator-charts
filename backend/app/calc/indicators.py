@@ -103,11 +103,14 @@ def _build_ttms(quarters: list[Quarter]) -> list[_Ttm | None]:
 
 
 def _adjusted_share_counts(
-    shares: list[ShareCount], prices: list[PriceBar]
+    shares: list[ShareCount], prices: list[PriceBar], already_adjusted: bool = False
 ) -> list[float | None]:
     """shares x factor(ShareCount.day), factor = close_raw / close_adj of the
     nearest bar on or before that day. A share count dated before the first bar
-    uses the first bar (the earliest factor known)."""
+    uses the first bar (the earliest factor known). With already_adjusted the counts
+    are on today's share basis (e.g. Alpha Vantage) and are used as they are."""
+    if already_adjusted:
+        return [sc.shares for sc in shares]
     price_days = [p.day for p in prices]
     out: list[float | None] = []
     for sc in shares:
@@ -206,6 +209,7 @@ def compute(
     prices: list[PriceBar],
     shares: list[ShareCount],
     start: date | None = None,
+    shares_adjusted: bool = False,
 ) -> tuple[list[date], dict[str, list[float | None]]]:
     ids = list(dict.fromkeys(ids))
     unknown = [i for i in ids if i not in _KNOWN_IDS]
@@ -225,7 +229,7 @@ def compute(
     # displaces a newer one).
     by_filed = sorted(range(len(qs)), key=lambda i: qs[i].filed)
     scs = sorted(shares, key=lambda s: s.day)
-    adj_scs = _adjusted_share_counts(scs, bars)
+    adj_scs = _adjusted_share_counts(scs, bars, shares_adjusted)
 
     funcs = [(i, _FUNCS[i]) for i in ids]
     qi = -1  # index into qs of the applicable quarter
@@ -263,8 +267,11 @@ def compute(
 
 
 def available(
-    quarters: list[Quarter], prices: list[PriceBar], shares: list[ShareCount]
+    quarters: list[Quarter],
+    prices: list[PriceBar],
+    shares: list[ShareCount],
+    shares_adjusted: bool = False,
 ) -> set[str]:
     ids = [m.id for m in INDICATORS]
-    _, series = compute(ids, quarters, prices, shares)
+    _, series = compute(ids, quarters, prices, shares, shares_adjusted=shares_adjusted)
     return {i for i, values in series.items() if any(v is not None for v in values)}

@@ -464,3 +464,34 @@ def test_listing_error_body_is_not_cached():
         with pytest.raises(ProviderError):
             prov2.list_securities()
     assert len(bad.requests) == 2  # a malformed body is not cached either
+
+
+def _with_currencies(newest, older):
+    server = synth({"2023-03-31": (1, 1, 1), "2023-06-30": (2, 1, 1)}, {"2023-03-31": (5, 6, 7), "2023-06-30": (5, 6, 7)})
+    for body in (server.bodies["INCOME_STATEMENT"], server.bodies["BALANCE_SHEET"]):
+        body["quarterlyReports"][0]["reportedCurrency"] = newest  # newest first
+        body["quarterlyReports"][1]["reportedCurrency"] = older
+    return server
+
+
+def test_unknown_newest_currency_falls_back_to_older_known_one():
+    prov, _ = make(_with_currencies("None", "USD"))
+    assert len(prov.raw_periods(IBM)) == 2
+    prov, _ = make(_with_currencies("", "USD"))
+    assert len(prov.raw_periods(IBM)) == 2
+
+
+def test_unknown_newest_currency_with_older_non_usd_raises():
+    prov, _ = make(_with_currencies("None", "TWD"))
+    with pytest.raises(ProviderError) as e:
+        prov.raw_periods(IBM)
+    assert str(e.value) == "달러가 아닌 통화로 공시하는 종목은 아직 지원하지 않습니다."
+
+
+def test_all_currencies_unknown_assumes_usd():
+    prov, _ = make(_with_currencies("None", "None"))
+    assert len(prov.raw_periods(IBM)) == 2
+
+
+def test_provider_declares_shares_split_adjusted():
+    assert AlphaVantageProvider.shares_split_adjusted is True

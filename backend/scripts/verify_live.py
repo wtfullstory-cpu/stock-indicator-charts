@@ -17,8 +17,8 @@ from app.models import Security  # noqa: E402
 
 TARGETS = [
     ("삼성전자", "KR", "005930", None, "2018-05-04"),
-    ("AAPL", "US", "AAPL", Security("US", "AAPL", "Apple Inc.", "USD", "0000320193"), "2020-08-31"),
-    ("NVDA", "US", "NVDA", Security("US", "NVDA", "NVIDIA Corp", "USD", "0001045810"), "2024-06-10"),
+    ("AAPL", "US", "AAPL", Security("US", "AAPL", "Apple Inc", "USD", "AAPL"), "2020-08-31"),
+    ("NVDA", "US", "NVDA", Security("US", "NVDA", "NVIDIA Corp", "USD", "NVDA"), "2024-06-10"),
 ]
 SPLIT_IDS = ["price", "eps", "bps", "per"]
 TABLE_IDS = ["price", "per", "pbr", "psr", "eps", "bps", "roe", "debt_ratio"]
@@ -47,7 +47,6 @@ def at(res, ids, day):
 def check_security(svc, label, market, code, sec, split_day):
     from datetime import date
 
-    is_us = market == "US"
     if sec is None:
         sec = svc.get_security(market, code)
     if sec is None:
@@ -61,8 +60,6 @@ def check_security(svc, label, market, code, sec, split_day):
     err = f" / 오류: {st.error}" if st.error else ""
     if st.loaded and not st.error:
         emit(label, "PASS", f"로드 성공{err}")
-    elif st.loaded and is_us:
-        emit(label, "PASS", f"주가 로드 성공, 재무는 실패(예상됨){err}")
     else:
         emit(label, "FAIL", f"로드 실패 (loaded={st.loaded}){err}")
     if not st.loaded:
@@ -90,10 +87,7 @@ def check_security(svc, label, market, code, sec, split_day):
 
     # 3. split per-share continuity
     if not has_fund:
-        if is_us:
-            emit(label, "SKIP", "분할 주당 지표 연속성 (미국 재무 데이터 미연결)")
-        else:
-            emit(label, "FAIL", "분할 주당 지표 연속성: 재무 데이터 없음")
+        emit(label, "FAIL", "분할 주당 지표 연속성: 재무 데이터 없음")
     else:
         try:
             got = at(res, SPLIT_IDS, split)
@@ -114,8 +108,7 @@ def check_security(svc, label, market, code, sec, split_day):
 
     # 4. no look-ahead
     if not has_fund:
-        emit(label, "SKIP" if is_us else "FAIL",
-             "발표 전 값 미반영 (미국 재무 데이터 미연결)" if is_us else "발표 전 값 미반영: 재무 데이터 없음")
+        emit(label, "FAIL", "발표 전 값 미반영: 재무 데이터 없음")
     else:
         try:
             dates = res.dates
@@ -142,10 +135,7 @@ def check_security(svc, label, market, code, sec, split_day):
     try:
         full = svc.series(sec, ["per"], None)
         first = next((d for d, v in zip(full.dates, full.series["per"]) if v is not None), None)
-        if is_us and not has_fund:
-            emit(label, "SKIP", f"이력 깊이: 재무 분기 0개 (미국 재무 데이터 미연결), 주가 시작 {full.dates[0]}")
-        else:
-            emit(label, "PASS" if first else "FAIL", f"이력 깊이: PER 첫 날짜 {first}, 저장된 분기 {len(quarters)}개")
+        emit(label, "PASS" if first else "FAIL", f"이력 깊이: PER 첫 날짜 {first}, 저장된 분기 {len(quarters)}개")
     except Exception as exc:  # noqa: BLE001
         emit(label, "FAIL", f"이력 깊이 오류: {exc!r}")
     return sec

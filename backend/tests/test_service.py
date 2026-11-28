@@ -441,3 +441,32 @@ def test_metered_probe_date_that_never_gets_stored_does_not_refetch_daily():
     fund.probe = date(2023, 7, 1)  # a later date fetches again
     svc.refresh(AAPL)
     assert len(fund.calls) == 6
+
+
+def test_shares_adjusted_flag_follows_provider_attribute(monkeypatch):
+    import app.service as service_mod
+
+    seen = []
+    real_compute, real_available = service_mod.compute, service_mod.available
+
+    def spy_compute(*a, **kw):
+        seen.append(("compute", kw.get("shares_adjusted")))
+        return real_compute(*a, **kw)
+
+    def spy_available(*a, **kw):
+        seen.append(("available", kw.get("shares_adjusted")))
+        return real_available(*a, **kw)
+
+    monkeypatch.setattr(service_mod, "compute", spy_compute)
+    monkeypatch.setattr(service_mod, "available", spy_available)
+    us = FakeFund(kind="US")
+    us.shares_split_adjusted = True
+    store = Store(":memory:")
+    svc = StockService(store, {"KR": FakeFund(), "US": us}, FakePrices(), now=lambda: T0)
+    svc.ensure_loaded(SS)
+    svc.ensure_loaded(AAPL)
+    svc.series(AAPL, ["eps"], None)
+    svc.indicators(AAPL)
+    svc.series(SS, ["eps"], None)
+    svc.indicators(SS)
+    assert seen == [("compute", True), ("available", True), ("compute", False), ("available", False)]

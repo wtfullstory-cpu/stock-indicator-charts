@@ -82,6 +82,8 @@ SEC EDGAR가 이 프로그램의 요청을 403으로 거절하고(브라우저�
 - `annualReports[].fiscalDateEnding`으로 결산월을 안다. `EARNINGS.quarterlyEarnings[]`에 `fiscalDateEnding`, `reportedDate`가 있다(공시일 `filed`로 사용).
 - 오류·한도 응답은 HTTP 200에 `{"Information": ...}`, `{"Note": ...}`, `{"Error Message": ...}`이다. 모르는 종목은 `{}`. demo 키를 쓴 LISTING 등은 `Information`으로 키 안내가 온다.
 - 무료 한도는 하루 25회. 종목 하나에 3회(INCOME, BALANCE, EARNINGS).
+- **주식 수는 이미 분할 반영된 값이다**(실제 키로 확인). AAPL `commonStockSharesOutstanding` 2007-03-31 = 24,826,284,000, 2020-03-31 = 17,618,764,000(당시 공시 값은 약 8.7억, 44억; 2014년 7:1, 2020년 4:1 분할). NVDA 2023-07-31 = 24,990,000,000(당시 약 24.7억; 2024-06 10:1 분할). 오늘 주식 수 기준으로 과거를 고쳐 준 값이므로 `close_raw/close_adj` 환산을 다시 곱하면 안 된다. 제공자의 `shares_split_adjusted = True`가 `compute(..., shares_adjusted=True)`로 전달된다.
+- `reportedCurrency`가 문자열 `"None"`인 분기가 있다. NVDA는 INCOME·BALANCE 모두 `{"USD", "None"}`이고 가장 최근 분기(2026-10-31)가 `"None"`이었다. 그래서 통화가 알려진 가장 최근 분기를 기준으로 판정한다(없으면 USD로 본다).
 - 자본은 `totalShareholderEquity` 하나뿐이라 지배주주 자본을 구분하지 못한다(equity = total_equity). 52/53주 결산 회사는 결산일이 달 초(7일 이하)로 오므로 그 날짜는 전달로 본다.
 
 ## EDGAR (미확인, 사용하지 않음)

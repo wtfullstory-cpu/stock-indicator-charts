@@ -199,15 +199,21 @@ class StockService:
             error=state.error,
         )
 
+    def _shares_adjusted(self, sec: Security) -> bool:
+        """True when the provider's share counts are already on today's (split-adjusted) basis."""
+        return bool(getattr(self._fundamentals[sec.market], "shares_split_adjusted", False))
+
     def _inputs(self, sec: Security):
         quarters = to_quarters(self._store.load_raw_periods(sec))
         return quarters, self._store.load_prices(sec), self._store.load_shares(sec)
 
     def indicators(self, sec: Security) -> list[tuple[IndicatorMeta, bool]]:
-        ok = available(*self._inputs(sec))
+        ok = available(*self._inputs(sec), shares_adjusted=self._shares_adjusted(sec))
         return [(m, m.id in ok) for m in INDICATORS]
 
     def series(self, sec: Security, ids: list[str], start: date | None) -> SeriesResult:
         quarters, prices, shares = self._inputs(sec)
-        dates, series = compute(ids, quarters, prices, shares, start)
+        dates, series = compute(
+            ids, quarters, prices, shares, start, shares_adjusted=self._shares_adjusted(sec)
+        )
         return SeriesResult(dates, series)

@@ -272,3 +272,17 @@ def test_duplicate_ids_keep_grid_length():
     dates, s = compute(["price", "price", "per"], Q, P, S)
     assert list(s) == ["price", "per"]
     assert len(s["price"]) == len(dates) == len(P)
+
+
+def test_split_adjusted_share_counts_are_not_adjusted_again():
+    # 4:1 split on 2024-03-01 (close_raw/close_adj = 4 before it). Share counts are already on today's basis.
+    prices = [PriceBar(p.day, 50.0, 200.0 if p.day < date(2024, 3, 1) else 50.0) for p in P]
+    shares = [ShareCount(date(2023, 1, 1), 40), ShareCount(date(2024, 3, 31), 40)]
+    for d in (date(2024, 2, 29), date(2024, 3, 1), date(2024, 4, 1)):
+        dates, s = compute(["eps", "per"], Q, prices, shares, shares_adjusted=True)
+        assert s["eps"][dates.index(d)] == pytest.approx(46 / 40)
+        assert s["per"][dates.index(d)] == pytest.approx(50 * 40 / 46)
+    # default (Korean, as-reported counts) still multiplies by the factor
+    dates, s = compute(["eps"], Q, prices, shares)
+    assert s["eps"][dates.index(date(2024, 2, 29))] == pytest.approx(46 / (40 * 4))
+    assert "eps" in available(Q, prices, shares, shares_adjusted=True)

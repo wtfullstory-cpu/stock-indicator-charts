@@ -50,6 +50,10 @@ def _month(d: date) -> tuple[int, int]:
 
 
 class AlphaVantageProvider:
+    # commonStockSharesOutstanding is restated onto today's share basis (verified live), so the
+    # indicator code must not apply the price-based split factor again.
+    shares_split_adjusted = True
+
     def __init__(
         self,
         api_key: str | None,
@@ -179,10 +183,18 @@ class AlphaVantageProvider:
 
         inc_q = self._quarterly(income, "quarterlyReports")
         bal_q = self._quarterly(balance, "quarterlyReports")
+        # newest quarter with a known currency (INCOME first, then BALANCE); "None"/empty means unknown
+        known = None
         for rows in (inc_q, bal_q):
-            dated = [(d, r) for r in rows if (d := _day(r.get("fiscalDateEnding"))) is not None]
-            if dated and max(dated, key=lambda t: t[0])[1].get("reportedCurrency") != "USD":
-                raise ProviderError(_MSG_CURRENCY)
+            for r in sorted(rows, key=lambda r: _day(r.get("fiscalDateEnding")) or date.min, reverse=True):
+                cur = str(r.get("reportedCurrency") or "").strip()
+                if cur and cur != "None":
+                    known = cur
+                    break
+            if known:
+                break
+        if known is not None and known != "USD":
+            raise ProviderError(_MSG_CURRENCY)
 
         by_end: dict[date, dict] = {}
         for r in inc_q:
