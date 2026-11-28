@@ -410,7 +410,8 @@ def test_pacing_sleeps_only_the_remaining_interval():
     prov2.latest_period_end(IBM)
     clock.t += 3600
     prov2.raw_periods(IBM)
-    assert sleeps == [pytest.approx(1.2)]  # INCOME hours later: no sleep; BALANCE right after it: full wait
+    # INCOME hours later: no sleep; BALANCE and the expired EARNINGS follow at once: full wait each
+    assert sleeps == [pytest.approx(1.2)] * 2
 
 
 @pytest.mark.parametrize("bad", ["NaN", "inf", "-Infinity"])
