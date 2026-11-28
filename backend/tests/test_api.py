@@ -29,7 +29,7 @@ def test_search_shape():
     }
 
 
-def test_detail_loads_and_lists_all_12_indicators_with_availability():
+def test_detail_loads_and_lists_all_13_indicators_with_availability():
     c, *_ = client_for()
     r = c.get("/api/securities/KR/005930")
     assert r.status_code == 200
@@ -189,3 +189,25 @@ def test_us_provider_failure_notice_under_search():
     body = TestClient(create_app(svc)).get("/api/search", params={"q": "삼성"}).json()
     assert [r["code"] for r in body["results"]] == ["005930"]
     assert body["notice"] == str(us.list_error)
+
+
+def test_series_end_bounds_last_date():
+    c, *_ = client_for()
+    c.get("/api/securities/KR/005930")  # loads the data
+    body = c.get(
+        "/api/securities/KR/005930/series",
+        params={"ids": "price", "start": "2023-02-01", "end": "2023-03-01"},
+    ).json()
+    assert body["dates"][0] == "2023-02-01" and body["dates"][-1] == "2023-03-01"
+
+
+def test_series_bad_end_is_422_with_message():
+    c, *_ = client_for()
+    r = c.get("/api/securities/KR/005930/series?ids=price&end=2024-13-01")
+    assert r.status_code == 422 and r.json()["detail"] == "종료일은 YYYY-MM-DD 형식이어야 합니다."
+
+
+def test_series_start_after_end_is_422_with_message():
+    c, *_ = client_for()
+    r = c.get("/api/securities/KR/005930/series?ids=price&start=2023-03-01&end=2023-02-01")
+    assert r.status_code == 422 and r.json()["detail"] == "시작일이 종료일보다 늦습니다."

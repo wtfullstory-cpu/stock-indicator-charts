@@ -603,3 +603,22 @@ def test_negative_capex_is_stored_positive():
     by = by_key(prov.raw_periods(SAMSUNG, since_year=2023))
     assert by[(2023, "FY")].capex == 57611292 * M
     assert by[(2023, "Q1")].capex == 13243589 * M
+
+
+def test_cash_flow_without_half_year_report_leaves_q3_none():
+    stmt = dict(STMT)
+    stmt["11012"] = NO_DATA
+    prov, _ = make(Server(stmt=stmt))
+    by = by_key(prov.raw_periods(SAMSUNG, since_year=2023))
+    assert (2023, "Q2") not in by
+    assert by[(2023, "Q1")].operating_cash_flow == 6291774 * M
+    q3 = by[(2023, "Q3")]
+    assert q3.operating_cash_flow is None and q3.capex is None
+
+
+def test_report_with_only_cash_flow_rows_creates_no_period():
+    stmt = copy.deepcopy(STMT)
+    stmt["11013"]["list"] = [r for r in stmt["11013"]["list"] if r["sj_div"] == "CF"]
+    prov, _ = make(Server(stmt=stmt))
+    by = by_key(prov.raw_periods(SAMSUNG, since_year=2023))
+    assert (2023, "Q1") not in by

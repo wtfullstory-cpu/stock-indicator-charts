@@ -81,10 +81,17 @@ SEC EDGAR가 이 프로그램의 요청을 403으로 거절하고(브라우저�
 - `quarterlyReports`는 최신순 81개(2006-09 ~ 2026-09). 값은 문자열이고 없는 값은 `"None"`. 흐름 값은 4분기 포함 모두 3개월 값이다(2025년 네 분기 합 = 연간 67,536,000,000). 그래서 제공자가 네 분기 합으로 FY를 만들고 `to_quarters`가 Q4를 복원한다.
 - `annualReports[].fiscalDateEnding`으로 결산월을 안다. `EARNINGS.quarterlyEarnings[]`에 `fiscalDateEnding`, `reportedDate`가 있다(공시일 `filed`로 사용).
 - 오류·한도 응답은 HTTP 200에 `{"Information": ...}`, `{"Note": ...}`, `{"Error Message": ...}`이다. 모르는 종목은 `{}`. demo 키를 쓴 LISTING 등은 `Information`으로 키 안내가 온다.
-- 무료 한도는 하루 25회. 종목 하나에 3회(INCOME, BALANCE, EARNINGS).
+- 무료 한도는 하루 25회. 종목 하나에 4회(INCOME, BALANCE, EARNINGS, CASH_FLOW).
 - **주식 수는 이미 분할 반영된 값이다**(실제 키로 확인). AAPL `commonStockSharesOutstanding` 2007-03-31 = 24,826,284,000, 2020-03-31 = 17,618,764,000(당시 공시 값은 약 8.7억, 44억; 2014년 7:1, 2020년 4:1 분할). NVDA 2023-07-31 = 24,990,000,000(당시 약 24.7억; 2024-06 10:1 분할). 오늘 주식 수 기준으로 과거를 고쳐 준 값이므로 `close_raw/close_adj` 환산을 다시 곱하면 안 된다. 제공자의 `shares_split_adjusted = True`가 `compute(..., shares_adjusted=True)`로 전달된다.
 - `reportedCurrency`가 문자열 `"None"`인 분기가 있다. NVDA는 INCOME·BALANCE 모두 `{"USD", "None"}`이고 가장 최근 분기(2026-10-31)가 `"None"`이었다. 그래서 통화가 알려진 가장 최근 분기를 기준으로 판정한다(없으면 USD로 본다).
 - 자본은 `totalShareholderEquity` 하나뿐이라 지배주주 자본을 구분하지 못한다(equity = total_equity). 52/53주 결산 회사는 결산일이 달 초(7일 이하)로 오므로 그 날짜는 전달로 본다.
+
+## 잉여현금흐름(FCF)과 다시 받기
+
+- FCF = 영업활동 현금흐름 - 유형자산 취득(capex). capex는 양수로 저장하고(DART의 부호가 음수여도 절댓값), 지표는 최근 4분기 합으로 계산한다.
+- DART 현금흐름표(`sj_div=CF`)의 1분기·반기·3분기 보고서 금액은 누적값이다. 분기 값은 Q1 = 1분기 누적, Q2 = 반기 누적 - 1분기 누적, Q3 = 3분기 누적 - 반기 누적이고 FY는 사업보고서의 연간 값이다. 직전 누적값이 없으면 그 분기는 None이다.
+- 현금흐름 항목만 있고 손익·재무상태 값이 없는 보고서는 기간을 만들지 않는다.
+- 현금흐름이 없던 시절 저장된 기간(모두 `operating_cash_flow` None)이 있으면 프로세스당 한 번 전체 기간을 다시 받는다(한도 있는 제공자도 probe 없이 받고, KR은 `since=None`). 제공자 오류로 실패하면 완료로 치지 않는다.
 
 ## EDGAR (미확인, 사용하지 않음)
 

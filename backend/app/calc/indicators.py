@@ -222,6 +222,7 @@ def compute(
     shares: list[ShareCount],
     start: date | None = None,
     shares_adjusted: bool = False,
+    end: date | None = None,
 ) -> tuple[list[date], dict[str, list[float | None]]]:
     ids = list(dict.fromkeys(ids))
     unknown = [i for i in ids if i not in _KNOWN_IDS]
@@ -250,6 +251,8 @@ def compute(
 
     for bar in bars:
         d = bar.day
+        if end is not None and d > end:
+            break
         while fp < len(by_filed) and qs[by_filed[fp]].filed <= d:
             qi = max(qi, by_filed[fp])
             fp += 1

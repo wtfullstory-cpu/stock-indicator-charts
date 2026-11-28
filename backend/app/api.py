@@ -100,6 +100,7 @@ def build_router(get_service: Callable[[], StockService]) -> APIRouter:
         code: str,
         ids: str = Query(""),
         start: str | None = None,
+        end: str | None = None,
     ):
         wanted = [i.strip() for i in ids.split(",") if i.strip()]
         if not wanted:
@@ -114,8 +115,16 @@ def build_router(get_service: Callable[[], StockService]) -> APIRouter:
                 start_day = date.fromisoformat(start)
             except ValueError:
                 raise HTTPException(422, "시작일은 YYYY-MM-DD 형식이어야 합니다.")
+        end_day: date | None = None
+        if end:
+            try:
+                end_day = date.fromisoformat(end)
+            except ValueError:
+                raise HTTPException(422, "종료일은 YYYY-MM-DD 형식이어야 합니다.")
+        if start_day is not None and end_day is not None and start_day > end_day:
+            raise HTTPException(422, "시작일이 종료일보다 늦습니다.")
         service, sec = find(market, code)
-        res = service.series(sec, wanted, start_day)
+        res = service.series(sec, wanted, start_day, end_day)
         return JSONResponse(
             {
                 "dates": [d.isoformat() for d in res.dates],

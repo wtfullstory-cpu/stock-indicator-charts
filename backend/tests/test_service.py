@@ -312,7 +312,7 @@ def test_share_since_year_is_independent_of_periods():
             self.calls.append(("shares", since_year))
             raise ProviderError("주식 수 오류")
 
-    fund = SharesFail()
+    fund = SharesFail(raw=_with_cf(periods()))
     svc, store, _, _ = make(fund=fund)
     svc.ensure_loaded(SS)
     assert store.load_raw_periods(SS) and not store.load_shares(SS)
@@ -470,3 +470,118 @@ def test_shares_adjusted_flag_follows_provider_attribute(monkeypatch):
     svc.series(SS, ["eps"], None)
     svc.indicators(SS)
     assert seen == [("compute", True), ("available", True), ("compute", False), ("available", False)]
+
+
+# ---- one-time cash-flow backfill for securities stored before cash flow existed ----
+
+def _with_cf(periods_, value=1.0):
+    from dataclasses import replace
+    return [replace(p, operating_cash_flow=value, capex=value) for p in periods_]
+
+
+def _restarted(store, fund, now_value, sec_fund=None):
+    """A fresh service over the same store: the in-memory state (attempts, backfilled) is gone."""
+    prices = FakePrices(full=False)
+    funds = {"KR": fund, "US": sec_fund or FakeFund(kind="US")}
+    return StockService(store, funds, prices, now=lambda: now_value), prices
+
+
+def _stored_without_cash_flow(sec=SS, fund_cls=FakeFund, **kw):
+    """Store loaded by an old build: periods exist, all operating_cash_flow None."""
+    store = Store(":memory:")
+    old = fund_cls(**kw) if fund_cls is not FakeFund else FakeFund(kind=sec.market, **kw)
+    svc = StockService(
+        store, {"KR": old if sec.market == "KR" else FakeFund(), "US": old if sec.market == "US" else FakeFund(kind="US")},
+        FakePrices(full=False), now=lambda: T0,
+    )
+    svc.ensure_loaded(sec)
+    assert all(p.operating_cash_flow is None for p in store.load_raw_periods(sec))
+    return store
+
+
+def test_backfill_needed_makes_needs_refresh_true_within_24h_and_keeps_retry_rule():
+    store = _stored_without_cash_flow()
+    now = T0 + timedelta(hours=1)
+    svc, _ = _restarted(store, FakeFund(raw=_with_cf(periods())), now)
+    assert svc.needs_refresh(SS)  # 24h not over, but backfill is due
+    svc.refresh(SS)
+    svc._now = lambda: now + timedelta(minutes=5)
+    assert not svc.needs_refresh(SS)  # retry window / already backfilled
+
+
+def test_backfill_not_needed_when_any_period_has_cash_flow():
+    store = Store(":memory:")
+    fund = FakeFund(raw=_with_cf(periods()[:1]) + periods()[1:])
+    svc = StockService(store, {"KR": fund, "US": FakeFund(kind="US")}, FakePrices(full=False), now=lambda: T0)
+    svc.ensure_loaded(SS)
+    svc2, _ = _restarted(store, fund, T0 + timedelta(hours=1))
+    assert not svc2.needs_refresh(SS)
+    n = len(fund.calls)
+    svc2.refresh(SS)
+    assert fund.calls[n:] == [("raw", 2022), ("shares", 2022)]  # usual incremental rule
+
+
+def test_backfill_not_needed_without_stored_periods():
+    store = Store(":memory:")
+    fund = FakeFund(raw=[])
+    svc = StockService(store, {"KR": fund, "US": FakeFund(kind="US")}, FakePrices(full=False), now=lambda: T0)
+    svc.ensure_loaded(SS)
+    svc2, _ = _restarted(store, fund, T0 + timedelta(hours=1))
+    assert not svc2.needs_refresh(SS)
+
+
+def test_backfill_kr_refetches_full_history():
+    store = _stored_without_cash_flow()
+    fund = FakeFund(raw=_with_cf(periods()))
+    svc, _ = _restarted(store, fund, T0 + timedelta(hours=1))
+    svc.refresh(SS)
+    assert fund.calls == [("raw", None), ("shares", None)]
+    assert all(p.operating_cash_flow == 1.0 for p in store.load_raw_periods(SS))
+
+
+def test_backfill_overrides_metered_skip_and_does_not_probe():
+    store = _stored_without_cash_flow(AAPL, MeteredFund)
+    fund = MeteredFund(probe=LAST, raw=_with_cf(periods()))
+    svc, _ = _restarted(store, FakeFund(), datetime(2023, 1, 5, tzinfo=timezone.utc), sec_fund=fund)
+    assert svc.needs_refresh(AAPL)
+    svc.refresh(AAPL)  # 5 days after the latest period_end: normally skipped
+    assert fund.calls == [("raw", None), ("shares", None)] and fund.probes == 0
+    assert all(p.operating_cash_flow == 1.0 for p in store.load_raw_periods(AAPL))
+
+
+def test_backfill_only_once_per_process_when_values_stay_none():
+    store = _stored_without_cash_flow()
+    fund = FakeFund()  # still returns periods without cash flow
+    now = T0 + timedelta(hours=1)
+    svc, _ = _restarted(store, fund, now)
+    svc.refresh(SS)
+    assert fund.calls[:2] == [("raw", None), ("shares", None)]
+    svc._now = lambda: now + timedelta(minutes=11)  # past the retry window, within 24h
+    assert not svc.needs_refresh(SS)
+    n = len(fund.calls)
+    svc.refresh(SS)
+    assert fund.calls[n:] == [("raw", 2022), ("shares", 2022)]  # usual rule, not a full refetch
+
+
+def test_backfill_provider_error_is_not_counted_as_done():
+    store = _stored_without_cash_flow()
+    now = T0 + timedelta(hours=1)
+    fund = FakeFund(error=ProviderError("일시 오류"))
+    svc, _ = _restarted(store, fund, now)
+    svc.refresh(SS)
+    assert svc.status(SS).error == "일시 오류"
+    svc._now = lambda: now + timedelta(minutes=5)
+    assert not svc.needs_refresh(SS)  # retry window
+    svc._now = lambda: now + timedelta(minutes=11)
+    assert svc.needs_refresh(SS)  # can try again after 10 min
+    fund.error = None
+    fund.raw = _with_cf(periods())
+    svc.refresh(SS)
+    assert fund.calls[-2:] == [("raw", None), ("shares", None)]
+
+
+def test_series_end_is_passed_to_compute():
+    svc, store, *_ = make()
+    svc.ensure_loaded(SS)
+    res = svc.series(SS, ["price"], date(2023, 2, 1), date(2023, 3, 1))
+    assert res.dates[0] == date(2023, 2, 1) and res.dates[-1] == date(2023, 3, 1)

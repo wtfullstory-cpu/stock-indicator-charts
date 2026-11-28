@@ -320,3 +320,15 @@ def test_fcf_none_when_a_capex_is_missing():
 def test_fcf_can_be_negative():
     qs = _fcf_quarters([1, 1, 1, 1, 1], [5, 5, 5, 5, 5])
     assert min(v for v in _fcf_on(qs).values() if v is not None) == -16
+
+
+def test_end_excludes_later_days_and_includes_end_day():
+    dates, s = compute(["price"], Q, P, S, end=date(2024, 1, 5))
+    assert dates[0] == P[0].day and dates[-1] == date(2024, 1, 5)
+    assert len(s["price"]) == len(dates)
+
+
+def test_start_and_end_together():
+    dates, s = compute(["price", "per"], Q, P, S, start=date(2024, 1, 1), end=date(2024, 2, 14))
+    assert dates[0] == date(2024, 1, 1) and dates[-1] == date(2024, 2, 14)
+    assert s["per"][dates.index(date(2024, 2, 14))] == pytest.approx(500 / 46)

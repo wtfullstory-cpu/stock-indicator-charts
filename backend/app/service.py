@@ -58,6 +58,8 @@ class StockService:
         self._attempts: dict[tuple[str, str], datetime] = {}  # last fetch attempt (memory only)
         # probe date that last triggered a fundamentals fetch (memory only)
         self._probed: dict[tuple[str, str], date] = {}
+        # securities whose one-time cash-flow re-fetch already succeeded in this process
+        self._backfilled: set[tuple[str, str]] = set()
 
     # --- search ---
     def _load_list(self, market: Market) -> str | None:
@@ -104,6 +106,14 @@ class StockService:
                 return
             self._run_fetch(sec)
 
+    def _needs_backfill(self, sec: Security) -> bool:
+        """Periods stored by a build without cash flow: all operating_cash_flow are None."""
+        with self._guard:
+            if (sec.market, sec.code) in self._backfilled:
+                return False
+        stored = self._store.load_raw_periods(sec)
+        return bool(stored) and all(p.operating_cash_flow is None for p in stored)
+
     def needs_refresh(self, sec: Security) -> bool:
         now = self._now()
         with self._guard:
@@ -111,7 +121,7 @@ class StockService:
         if tried is not None and now - tried < _RETRY_AFTER:
             return False
         at = self._store.fetch_state(sec).fetched_at
-        return at is None or now - at > _REFRESH_AFTER
+        return at is None or now - at > _REFRESH_AFTER or self._needs_backfill(sec)
 
     def refresh(self, sec: Security) -> None:
         lock = self._lock_for(sec)
@@ -167,21 +177,27 @@ class StockService:
             store.save_prices(sec, bars, replace=full)
 
             provider = self._fundamentals[sec.market]
-            skip, probed = self._fundamentals_current(sec, provider)
+            backfill = self._needs_backfill(sec)
+            if backfill:
+                skip, probed = False, None  # full history, no probe, whatever the provider's quota rule
+            else:
+                skip, probed = self._fundamentals_current(sec, provider)
             if skip:
                 store.set_fetch_ok(sec, self._now())
                 return
 
             period_since = share_since = None
-            if sec.market == "KR":
+            if sec.market == "KR" and not backfill:
                 years = [p.fiscal_year for p in store.load_raw_periods(sec)]
                 period_since = max(years) if years else None
                 share_years = [s.day.year for s in store.load_shares(sec)]
                 share_since = max(share_years) if share_years else None
             store.save_raw_periods(sec, provider.raw_periods(sec, period_since))
             store.save_shares(sec, provider.share_counts(sec, share_since))
-            if probed is not None:
-                self._probed[(sec.market, sec.code)] = probed
+            with self._guard:
+                if probed is not None:
+                    self._probed[(sec.market, sec.code)] = probed
+                self._backfilled.add((sec.market, sec.code))
         except Exception as exc:  # noqa: BLE001 - recorded, never propagated
             store.set_fetch_error(sec, _message(exc))
             return
@@ -211,9 +227,11 @@ class StockService:
         ok = available(*self._inputs(sec), shares_adjusted=self._shares_adjusted(sec))
         return [(m, m.id in ok) for m in INDICATORS]
 
-    def series(self, sec: Security, ids: list[str], start: date | None) -> SeriesResult:
+    def series(
+        self, sec: Security, ids: list[str], start: date | None, end: date | None = None
+    ) -> SeriesResult:
         quarters, prices, shares = self._inputs(sec)
         dates, series = compute(
-            ids, quarters, prices, shares, start, shares_adjusted=self._shares_adjusted(sec)
+            ids, quarters, prices, shares, start, shares_adjusted=self._shares_adjusted(sec), end=end
         )
         return SeriesResult(dates, series)
