@@ -779,3 +779,92 @@ test("enter selects highlighted result", ...);
   7. 서버를 끈 채 새로고침 → 창마다 오류 문구와 `다시 시도` 버튼이 보인다.
 - [ ] **Step 5:** `cd backend && uv run pytest -v`와 `cd frontend && npx vitest run && npm run build` 전체 통과 확인.
 - [ ] **Step 6:** Commit `docs: runner, README, live verification`
+
+---
+
+### Task 14: 미국 제공자 (Alpha Vantage) — Task 5를 대체
+
+> 2026-11-28 변경: SEC EDGAR가 이 프로그램의 요청을 403으로 거절해(브라우저는 열림) 사용자가 미국 출처를 Alpha Vantage로 바꾸기로 승인했다. Task 5(EDGAR)는 하지 않는다.
+
+**Files:**
+- Create: `backend/app/providers/alphavantage.py`, `backend/tests/test_alphavantage.py`, `backend/tests/fixtures/av_ibm_income.json`, `av_ibm_balance.json`, `av_ibm_earnings.json`, `av_listing_sample.csv`
+- Modify: `backend/app/config.py`(+test), `backend/app/main.py`, `backend/app/service.py`(+test), `backend/app/providers/base.py`(주석), `.env.example`, `README.md`, `docs/data-notes.md`
+
+**실제 응답(공개 demo 키, IBM)에서 확인한 사실** — 원본 파일: `/private/tmp/claude-501/-Users-wtfull-Library-Application-Support-Claude-scratch-workspaces-7934803b-0652-4c60-a989-cbff19e1cbd1-0abfc36a-1193-4ab9-ac9b-0cd784506360-scratch-2026-11-27-bd4f39/e18fafd1-9672-44fd-8212-36d6ba312d7c/scratchpad/av_INCOME_STATEMENT.json`, `av_BALANCE_SHEET.json`, `av_EARNINGS.json`, `av_LISTING.csv`, `av_bad.json`(키 오류 응답 예)
+- 주소: `https://www.alphavantage.co/query?function=<F>&symbol=<T>&apikey=<KEY>`. F = `INCOME_STATEMENT`, `BALANCE_SHEET`, `EARNINGS`(JSON), `LISTING_STATUS`(CSV, symbol 없음).
+- `quarterlyReports`(최신순 81개, 2006-09~2026-09): 값은 문자열, 없는 값은 `"None"`. **흐름 값은 4분기 포함 모두 3개월 값**이다(2025년 네 분기 합 = 연간 67,536,000,000).
+- `annualReports[].fiscalDateEnding`으로 결산월을 안다. `EARNINGS.quarterlyEarnings[]`에 `fiscalDateEnding`, `reportedDate`.
+- 오류·한도 응답은 HTTP 200에 `{"Information": "..."}` 또는 `{"Note": "..."}` 또는 `{"Error Message": "..."}`. 모르는 종목은 `{}`.
+- 무료 한도: 하루 25회. 종목 하나에 3회(INCOME, BALANCE, EARNINGS).
+
+**Interfaces:**
+- `Settings`에 `alphavantage_api_key: str | None`(환경변수 `ALPHAVANTAGE_API_KEY`) 추가. `sec_contact_email`은 그대로 둔다.
+- `AlphaVantageProvider(api_key: str | None, client: httpx.Client | None = None, sleep=time.sleep, now=time.monotonic)` — `FundamentalsProvider` 구현 + 아래 추가 메서드.
+- `latest_period_end(sec) -> date | None`: EARNINGS 1회 요청으로 가장 최근 `fiscalDateEnding`.
+- `main.build_fundamentals`: `"US": AlphaVantageProvider(settings.alphavantage_api_key)`. `UnavailableFundamentals` 삭제.
+
+**제공자 규칙:**
+- 키가 없으면 모든 메서드가 `ProviderError(".env에 ALPHAVANTAGE_API_KEY를 설정해 주세요. alphavantage.co에서 무료로 발급받을 수 있습니다.")`. 요청을 보내지 않는다.
+- 타임아웃 15초. HTTP 오류·연결 실패·JSON 아님 → `ProviderError("Alpha Vantage에서 데이터를 받지 못했습니다.")`.
+- 응답에 `Note` 또는 `Information`이 있으면: 문구에 `rate limit`/`requests per day`/`call frequency`(대소문자 무시)가 있으면 `ProviderError("Alpha Vantage 무료 요청 한도(하루 25회)를 넘었습니다. 내일 다시 시도해 주세요.")`, 아니면 `ProviderError("Alpha Vantage 키를 확인해 주세요.")`. 한도 응답을 받은 뒤 1시간(`now` 기준) 동안은 요청 없이 같은 한도 오류를 낸다.
+- `Error Message` 또는 `{}` 또는 `quarterlyReports` 없음 → 그 종목은 재무 데이터 없음: `raw_periods`·`share_counts`는 `[]`, `latest_period_end`는 `None`.
+- 오류 문구·로그에 키나 요청 주소를 넣지 않는다.
+- 요청 사이 간격 1.2초 이상(`sleep` 주입, 테스트에서는 실제로 자지 않는다).
+- 종목별 응답 캐시: 같은 종목의 같은 function 응답을 10분간(`now` 기준) 재사용한다. `raw_periods` → `share_counts` 연속 호출과 `latest_period_end` → `raw_periods` 연속 호출이 합쳐서 3회 요청이어야 한다. 스레드 안전(락)하게.
+- `list_securities`: LISTING_STATUS CSV에서 `assetType == "Stock"`이고 `status == "Active"`인 행을 `Security("US", symbol, name.strip(), "USD", symbol)`로. CSV가 아니라 JSON 오류 응답이 오면 위 규칙대로 오류.
+- `raw_periods(sec, since_year=None)`(since_year 무시):
+  - INCOME·BALANCE의 quarterlyReports를 `fiscalDateEnding`으로 묶는다. 한쪽에만 있는 분기는 있는 쪽 값만 채우고 나머지는 `None`.
+  - INCOME 또는 BALANCE의 최신 분기 `reportedCurrency`가 `"USD"`가 아니면 `ProviderError("달러가 아닌 통화로 공시하는 종목은 아직 지원하지 않습니다.")`.
+  - 대응: revenue=`totalRevenue`, operating_income=`operatingIncome`, net_income=`netIncome`, equity=total_equity=`totalShareholderEquity`, total_liabilities=`totalLiabilities`. `"None"`·빈 값·숫자 아님 → `None`.
+  - 결산월 M = 가장 최근 annualReports의 `fiscalDateEnding`의 월(annualReports가 없으면 12). 날짜의 "월"은 일이 7 이하면 전달로 본다(52/53주 결산 대비).
+  - 분기의 월 m에 대해 k = ((m − M) mod 12) / 3: k=0 → 그 분기는 회계연도의 마지막(4분기), k=1,2,3 → Q1,Q2,Q3. 3으로 나누어떨어지지 않으면 그 분기는 버린다. `fiscal_year` = 그 분기가 속한 회계연도의 마지막 분기 period_end의 연도(4분기는 자기 연도, Qk는 period_end에 (4−k)×3개월을 더한 날의 연도).
+  - Q1~Q3는 그대로 `RawPeriod(kind="Qn")`. 한 회계연도의 네 분기가 모두 있으면 `RawPeriod(kind="FY")`를 만든다: 흐름 항목 = 네 분기 합(하나라도 `None`이면 `None`), 잔액·period_end·filed는 4분기 것. 네 분기가 다 없으면 FY를 만들지 않는다. (`to_quarters`가 FY − Q1~Q3으로 4분기를 복원한다.)
+  - `filed` = EARNINGS에서 같은 `fiscalDateEnding`의 `reportedDate`. 없으면 같은 연·월(위 "월" 규칙)의 항목, 그것도 없으면 period_end + 90일.
+- `share_counts(sec, since_year=None)`: BALANCE 분기의 `commonStockSharesOutstanding`이 양수인 것을 `ShareCount(period_end, 값)`로, 날짜 오름차순.
+
+**서비스 규칙 (`service._fetch`):** 요청 한도를 아끼기 위해, 제공자에 `latest_period_end`가 있으면(`getattr`) 재무 갱신을 다음처럼 건너뛴다.
+- 저장된 raw_periods가 없으면 항상 받는다.
+- 저장된 가장 최근 period_end로부터 오늘(`self._now()`의 날짜)까지 105일 미만이면 재무·주식 수 요청을 하지 않는다(주가만 갱신, `set_fetch_ok`).
+- 105일 이상이면 `latest_period_end(sec)`를 불러 저장된 최근 period_end보다 뒤일 때만 `raw_periods`·`share_counts`를 받는다. `None`이거나 같으면 건너뛴다.
+- KR(DART) 동작은 바뀌지 않는다.
+
+- [ ] **Step 1:** fixture 만들기: 원본 IBM 응답에서 위 대응에 쓰는 필드와 `fiscalDateEnding`·`reportedCurrency`만 남긴다(분기는 전부 유지, annualReports는 `fiscalDateEnding`만). LISTING은 헤더 + 40행 안팎(Stock/ETF, Active 혼합, IBM·AAPL 포함)으로 줄인다.
+- [ ] **Step 2: 실패하는 테스트** (`httpx.MockTransport`; 요청 횟수를 센다)
+
+```python
+def test_list_securities_filters_active_stocks(): ...   # ETF 제외, Security("US","IBM","International Business Machines Corp"?,"USD","IBM") — 이름은 fixture 값 그대로
+def test_ibm_2025_periods():
+    by = {(p.fiscal_year, p.kind): p for p in prov.raw_periods(IBM)}
+    assert by[(2025, "Q1")].period_end == date(2025, 3, 31)
+    assert by[(2025, "Q1")].revenue == 14_541_000_000 and by[(2025, "Q1")].net_income == 1_055_000_000
+    fy = by[(2025, "FY")]
+    assert fy.period_end == date(2025, 12, 31) and fy.revenue == 67_536_000_000 and fy.net_income == 10_593_000_000
+def test_to_quarters_restores_q4():      # to_quarters(raw)에서 2025-12-31 분기 revenue == 19_687_000_000
+def test_filed_is_reported_date():       # 2026-09-30 분기 filed == date(2026, 10, 21)
+def test_filed_fallback_plus_90_days(): ...       # EARNINGS에 그 분기 없음(합성)
+def test_incomplete_year_has_no_fy(): ...         # 2026: Q1~Q3만, FY 없음
+def test_september_fiscal_year(): ...             # 합성: 결산 9월 → 2022-12-31 분기가 (2023,"Q1"), 2023-09-30 포함 네 분기 → (2023,"FY")
+def test_53_week_dates(): ...                     # 합성: 2023-07-01, 2023-10-01 등 → 6월·9월로 분류
+def test_none_strings_become_none(): ...
+def test_non_usd_raises(): ...
+def test_share_counts(): ...                      # 2026-09-30 → 953_523_487, 오름차순
+def test_three_requests_for_periods_then_shares(): ...
+def test_latest_period_end_then_periods_three_requests(): ...
+def test_rate_limit_message_and_cooldown(): ...   # Note 응답 → 한도 오류; 바로 다시 호출하면 요청 수가 늘지 않고 같은 오류; now를 1시간 뒤로 → 다시 요청
+def test_information_without_limit_is_key_error(): ...  # av_bad.json 문구
+def test_empty_object_means_no_fundamentals(): ...
+def test_missing_key_raises_without_request(): ...
+def test_http_500_raises_provider_error(): ...
+def test_error_message_has_no_key(): ...          # 예외 문자열에 api_key 없음
+# test_service.py
+def test_metered_provider_skipped_within_105_days(): ...
+def test_metered_provider_probe_no_new_quarter_skips(): ...
+def test_metered_provider_probe_new_quarter_fetches(): ...
+def test_metered_provider_first_load_fetches(): ...
+def test_kr_provider_unaffected(): ...
+# test_config.py: ALPHAVANTAGE_API_KEY 읽기, 빈 값은 None
+```
+
+- [ ] **Step 3:** 구현 → 전체 `uv run pytest` PASS(기존 162개 포함), 화면 테스트는 건드리지 않았으면 생략 가능.
+- [ ] **Step 4:** 문서: `.env.example`에 `ALPHAVANTAGE_API_KEY=` 추가. README의 미국 관련 문장을 사실대로 고친다(미국 = Alpha Vantage, 무료 키 필요, 하루 25회 = 새 종목 약 8개, 받은 종목은 저장됨, 새 분기 확인에도 요청 소모, 가공 데이터라 공시 원문과 다를 수 있음, 비지배지분을 구분하지 않아 equity = total_equity, 달러 외 통화 공시 종목 미지원, SEC_CONTACT_EMAIL은 지금 쓰이지 않음). `docs/data-notes.md`에 SEC 403 경과와 위 "확인한 사실"을 기록.
+- [ ] **Step 5:** Commit `feat: US fundamentals via Alpha Vantage`
