@@ -233,3 +233,24 @@ test("each indicator checkbox label has a color swatch", async () => {
   const price = (await screen.findByRole("checkbox", { name: "주가" })).closest("label")!.querySelector(".chart-panel__swatch") as HTMLElement;
   expect(price.style.backgroundColor).toBe("rgb(55, 65, 81)");
 });
+
+test("intermediate or out-of-range date values are ignored", async () => {
+  const { onChange } = setup();
+  const start = await settled("시작일");
+  const end = screen.getByLabelText("종료일");
+  for (const v of ["0002-01-02", "1899-12-31", "20201-01-02"]) {
+    fireEvent.change(start, { target: { value: v } });
+    fireEvent.change(end, { target: { value: v } });
+  }
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test("date inputs bound the year range", async () => {
+  setup();
+  const start = (await settled("시작일")) as HTMLInputElement;
+  const end = screen.getByLabelText("종료일") as HTMLInputElement;
+  for (const el of [start, end]) {
+    expect(el.min).toBe("1900-01-01");
+    expect(el.max).toBe("9999-12-31");
+  }
+});

@@ -52,7 +52,7 @@ test("CUSTOM panel with valid dates is restored", () => {
   expect(loadPanels()).toEqual(list);
 });
 
-test("CUSTOM panel with missing or malformed dates is dropped", () => {
+test("CUSTOM panel with missing or malformed dates is restored as 5Y without start/end", () => {
   localStorage.setItem(
     KEY,
     JSON.stringify([
@@ -62,7 +62,18 @@ test("CUSTOM panel with missing or malformed dates is dropped", () => {
       p({ id: "4", period: "CUSTOM", start: "2020-01-02", end: "yesterday" }),
       p({ id: "5", period: "CUSTOM" }),
       p({ id: "6" }),
+      p({ id: "7", period: "CUSTOM", start: "2021-02-31", end: "2021-03-01" }),
     ]),
   );
-  expect(loadPanels().map((x) => x.id)).toEqual(["6"]);
+  const got = loadPanels();
+  expect(got.map((x) => x.id)).toEqual(["1", "2", "3", "4", "5", "6", "7"]);
+  for (const x of got) {
+    expect(x.period).toBe("5Y");
+    expect("start" in x || "end" in x).toBe(false);
+  }
+});
+
+test("a panel that is invalid for another reason is still dropped", () => {
+  localStorage.setItem(KEY, JSON.stringify([p({ id: "1", period: "CUSTOM", code: "" })]));
+  expect(loadPanels()).toEqual([]);
 });

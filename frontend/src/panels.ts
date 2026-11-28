@@ -5,23 +5,31 @@ import type { Period } from "./chartOption";
 const KEY = "panels:v1";
 const PERIODS: Period[] = ["1Y", "3Y", "5Y", "10Y", "ALL", "CUSTOM"];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const isDate = (v: unknown): v is string => typeof v === "string" && DATE.test(v) && !Number.isNaN(Date.parse(v));
+const isDate = (v: unknown): v is string => {
+  if (typeof v !== "string" || !DATE.test(v)) return false;
+  const t = Date.parse(v);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v; // rejects 2021-02-31
+};
 
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 
-function isPanel(v: unknown): v is PanelState {
-  if (typeof v !== "object" || v === null) return false;
+function restorePanel(v: unknown): PanelState | null {
+  if (typeof v !== "object" || v === null) return null;
   const o = v as Record<string, unknown>;
-  return (
+  const valid =
     nonEmpty(o.id) &&
     nonEmpty(o.code) &&
     nonEmpty(o.name) &&
     (o.market === "KR" || o.market === "US") &&
     PERIODS.includes(o.period as Period) &&
     Array.isArray(o.indicators) &&
-    o.indicators.every((i) => typeof i === "string") &&
-    (o.period !== "CUSTOM" || (isDate(o.start) && isDate(o.end)))
-  );
+    o.indicators.every((i) => typeof i === "string");
+  if (!valid) return null;
+  if (o.period === "CUSTOM" && !(isDate(o.start) && isDate(o.end))) {
+    const { start: _s, end: _e, ...rest } = o;
+    return { ...rest, period: "5Y" } as unknown as PanelState;
+  }
+  return o as unknown as PanelState;
 }
 
 export function loadPanels(): PanelState[] {
@@ -29,7 +37,7 @@ export function loadPanels(): PanelState[] {
     const raw = localStorage.getItem(KEY);
     if (raw === null) return [];
     const data: unknown = JSON.parse(raw);
-    return Array.isArray(data) ? data.filter(isPanel) : [];
+    return Array.isArray(data) ? data.map(restorePanel).filter((x): x is PanelState => x !== null) : [];
   } catch {
     return [];
   }

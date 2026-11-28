@@ -196,12 +196,14 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
     ? (panel.start ?? "")
     : (periodStart(panel.period, new Date()) ?? data?.dates[0] ?? "");
   const shownEnd = custom ? (panel.end ?? "") : localToday();
+  // Browsers fire onChange with intermediate values while typing ("0002-01-02") and allow 5-digit years.
+  const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number(v.slice(0, 4)) >= 1900;
   const editStart = (v: string) => {
-    if (!v || !shownEnd) return;
+    if (!validDate(v) || !shownEnd) return;
     onChange({ ...panel, period: "CUSTOM", start: v, end: shownEnd });
   };
   const editEnd = (v: string) => {
-    if (!v || !shownStart) return;
+    if (!validDate(v) || !shownStart) return;
     onChange({ ...panel, period: "CUSTOM", start: shownStart, end: v });
   };
 
@@ -304,11 +306,11 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
       <div className="chart-panel__dates">
         <label>
           시작일
-          <input type="date" value={shownStart} onChange={(e) => editStart(e.target.value)} />
+          <input type="date" min="1900-01-01" max="9999-12-31" value={shownStart} onChange={(e) => editStart(e.target.value)} />
         </label>
         <label>
           종료일
-          <input type="date" value={shownEnd} onChange={(e) => editEnd(e.target.value)} />
+          <input type="date" min="1900-01-01" max="9999-12-31" value={shownEnd} onChange={(e) => editEnd(e.target.value)} />
         </label>
       </div>
       <div className="chart-panel__indicators">
