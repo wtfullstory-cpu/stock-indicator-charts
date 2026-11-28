@@ -480,7 +480,7 @@ def _with_cf(periods_, value=1.0):
 
 
 def _restarted(store, fund, now_value, sec_fund=None):
-    """A fresh service over the same store: the in-memory state (attempts, backfilled) is gone."""
+    """A fresh service over the same store: the in-memory state (attempts, probes) is gone."""
     prices = FakePrices(full=False)
     funds = {"KR": fund, "US": sec_fund or FakeFund(kind="US")}
     return StockService(store, funds, prices, now=lambda: now_value), prices
@@ -496,6 +496,9 @@ def _stored_without_cash_flow(sec=SS, fund_cls=FakeFund, **kw):
     )
     svc.ensure_loaded(sec)
     assert all(p.operating_cash_flow is None for p in store.load_raw_periods(sec))
+    with store._db:  # an old build never stored the marker
+        store._db.execute("UPDATE fetch_state SET cash_flow_checked = 0")
+    assert not store.cash_flow_checked(sec)
     return store
 
 
@@ -549,7 +552,7 @@ def test_backfill_overrides_metered_skip_and_does_not_probe():
     assert all(p.operating_cash_flow == 1.0 for p in store.load_raw_periods(AAPL))
 
 
-def test_backfill_only_once_per_process_when_values_stay_none():
+def test_backfill_only_once_when_values_stay_none():
     store = _stored_without_cash_flow()
     fund = FakeFund()  # still returns periods without cash flow
     now = T0 + timedelta(hours=1)
@@ -585,3 +588,39 @@ def test_series_end_is_passed_to_compute():
     svc.ensure_loaded(SS)
     res = svc.series(SS, ["price"], date(2023, 2, 1), date(2023, 3, 1))
     assert res.dates[0] == date(2023, 2, 1) and res.dates[-1] == date(2023, 3, 1)
+
+
+def test_backfill_marker_survives_restart_when_values_stay_none():
+    store = _stored_without_cash_flow()
+    fund = FakeFund()  # still no cash flow
+    now = T0 + timedelta(hours=1)
+    svc, _ = _restarted(store, fund, now)
+    svc.refresh(SS)
+    assert fund.calls[:2] == [("raw", None), ("shares", None)]
+    n = len(fund.calls)
+    svc2, _ = _restarted(store, fund, now + timedelta(minutes=30))  # "server restart"
+    assert not svc2.needs_refresh(SS)
+    svc2.ensure_loaded(SS)
+    assert len(fund.calls) == n
+
+
+def test_backfill_marker_not_set_after_provider_error():
+    store = _stored_without_cash_flow()
+    now = T0 + timedelta(hours=1)
+    svc, _ = _restarted(store, FakeFund(error=ProviderError("x")), now)
+    svc.refresh(SS)
+    assert store.cash_flow_checked(SS) is False
+    svc2, _ = _restarted(store, FakeFund(), now + timedelta(minutes=11))
+    assert svc2.needs_refresh(SS)
+
+
+def test_backfill_marker_not_set_when_fundamentals_skipped():
+    store = Store(":memory:")
+    store.save_raw_periods(AAPL, _with_cf(periods()))
+    store.save_prices(AAPL, bars(), replace=True)
+    store.set_fetch_ok(AAPL, datetime(2023, 1, 1, tzinfo=timezone.utc))
+    fund = MeteredFund(probe=LAST, raw=_with_cf(periods()))
+    now = datetime(2023, 1, 5, tzinfo=timezone.utc)  # within 105 days of the latest period_end: skipped
+    svc = StockService(store, {"KR": FakeFund(), "US": fund}, FakePrices(full=False), now=lambda: now)
+    svc._fetch(AAPL)
+    assert fund.calls == [] and store.cash_flow_checked(AAPL) is False

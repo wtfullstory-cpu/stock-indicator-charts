@@ -205,3 +205,47 @@ def test_old_schema_file_is_migrated(tmp_path):
     st.save_raw_periods(SS, [RawPeriod(2023, "Q2", date(2023, 6, 30), date(2023, 8, 14), 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)])
     q2 = [p for p in st.load_raw_periods(SS) if p.kind == "Q2"][0]
     assert (q2.operating_cash_flow, q2.capex) == (7.0, 8.0)
+
+
+# ---- persisted cash-flow backfill marker ----
+
+def test_cash_flow_checked_defaults_false_and_set_without_row():
+    st = make_store()
+    assert st.cash_flow_checked(SS) is False
+    st.set_cash_flow_checked(SS)  # no fetch_state row yet
+    assert st.cash_flow_checked(SS) is True
+    assert st.cash_flow_checked(SE) is False
+    assert st.fetch_state(SS) == FetchState(None, None)
+
+
+def test_cash_flow_checked_survives_reopen_and_fetch_updates(tmp_path):
+    path = tmp_path / "m.db"
+    st = Store(path)
+    at = datetime(2023, 5, 1, tzinfo=timezone.utc)
+    st.set_fetch_ok(SS, at)
+    st.set_cash_flow_checked(SS)
+    assert st.fetch_state(SS).fetched_at == at  # untouched
+    assert Store(path).cash_flow_checked(SS) is True
+    st.set_fetch_ok(SS, at + timedelta(days=1))
+    st.set_fetch_error(SS, "boom")
+    assert st.cash_flow_checked(SS) is True
+
+
+def test_old_fetch_state_table_is_migrated(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "oldfs.db"
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE fetch_state (market TEXT NOT NULL, code TEXT NOT NULL, fetched_at TEXT, error TEXT, "
+        "PRIMARY KEY (market, code))"
+    )
+    db.execute("INSERT INTO fetch_state VALUES ('KR','005930','2023-05-01T00:00:00+00:00',NULL)")
+    db.commit()
+    db.close()
+    for _ in range(2):
+        st = Store(path)
+        assert st.cash_flow_checked(SS) is False
+        assert st.fetch_state(SS).fetched_at == datetime(2023, 5, 1, tzinfo=timezone.utc)
+    st.set_cash_flow_checked(SS)
+    assert st.cash_flow_checked(SS) is True

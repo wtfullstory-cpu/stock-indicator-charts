@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS shares (
 CREATE TABLE IF NOT EXISTS fetch_state (
     market TEXT NOT NULL, code TEXT NOT NULL,
     fetched_at TEXT, error TEXT,
+    cash_flow_checked INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (market, code)
 );
 """
@@ -63,6 +64,11 @@ class Store:
             for col in ("operating_cash_flow", "capex"):
                 if col not in have:
                     self._db.execute(f"ALTER TABLE raw_periods ADD COLUMN {col} REAL")
+            have = {r[1] for r in self._db.execute("PRAGMA table_info(fetch_state)")}
+            if "cash_flow_checked" not in have:
+                self._db.execute(
+                    "ALTER TABLE fetch_state ADD COLUMN cash_flow_checked INTEGER NOT NULL DEFAULT 0"
+                )
             self._db.commit()
 
     # --- securities ---
@@ -197,6 +203,23 @@ class Store:
                 "INSERT INTO fetch_state (market, code, fetched_at, error) VALUES (?,?,NULL,?) "
                 "ON CONFLICT(market, code) DO UPDATE SET error = excluded.error",
                 (sec.market, sec.code, message),
+            )
+
+    def cash_flow_checked(self, sec: Security) -> bool:
+        """True once a fetch with fundamentals succeeded after cash flow was introduced."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT cash_flow_checked FROM fetch_state WHERE market = ? AND code = ?",
+                (sec.market, sec.code),
+            ).fetchone()
+        return bool(row and row[0])
+
+    def set_cash_flow_checked(self, sec: Security) -> None:
+        with self._lock, self._db:
+            self._db.execute(
+                "INSERT INTO fetch_state (market, code, fetched_at, error, cash_flow_checked) "
+                "VALUES (?,?,NULL,NULL,1) ON CONFLICT(market, code) DO UPDATE SET cash_flow_checked = 1",
+                (sec.market, sec.code),
             )
 
     def fetch_state(self, sec: Security) -> FetchState:

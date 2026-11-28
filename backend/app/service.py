@@ -58,8 +58,6 @@ class StockService:
         self._attempts: dict[tuple[str, str], datetime] = {}  # last fetch attempt (memory only)
         # probe date that last triggered a fundamentals fetch (memory only)
         self._probed: dict[tuple[str, str], date] = {}
-        # securities whose one-time cash-flow re-fetch already succeeded in this process
-        self._backfilled: set[tuple[str, str]] = set()
 
     # --- search ---
     def _load_list(self, market: Market) -> str | None:
@@ -108,9 +106,8 @@ class StockService:
 
     def _needs_backfill(self, sec: Security) -> bool:
         """Periods stored by a build without cash flow: all operating_cash_flow are None."""
-        with self._guard:
-            if (sec.market, sec.code) in self._backfilled:
-                return False
+        if self._store.cash_flow_checked(sec):
+            return False
         stored = self._store.load_raw_periods(sec)
         return bool(stored) and all(p.operating_cash_flow is None for p in stored)
 
@@ -197,7 +194,7 @@ class StockService:
             with self._guard:
                 if probed is not None:
                     self._probed[(sec.market, sec.code)] = probed
-                self._backfilled.add((sec.market, sec.code))
+            store.set_cash_flow_checked(sec)
         except Exception as exc:  # noqa: BLE001 - recorded, never propagated
             store.set_fetch_error(sec, _message(exc))
             return
