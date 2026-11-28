@@ -1,4 +1,5 @@
 import json
+import threading
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -422,3 +423,44 @@ def test_non_finite_numbers_become_none(bad):
     prov, _ = make(server)
     assert prov.raw_periods(IBM)[0].revenue is None
     assert prov.share_counts(IBM) == []
+
+
+def test_concurrent_listing_calls_send_one_request():
+    csv_text = (FIX / "av_listing_sample.csv").read_text()
+    started = threading.Event()
+    release = threading.Event()
+    count = []
+
+    def handler(request):
+        count.append(request)
+        started.set()
+        release.wait(5)  # the first request is in flight while the second thread queues on the lock
+        return httpx.Response(200, text=csv_text)
+
+    prov = AlphaVantageProvider(KEY, client=httpx.Client(transport=httpx.MockTransport(handler)),
+                                sleep=lambda s: None, now=Clock())
+    results = []
+    t1 = threading.Thread(target=lambda: results.append(prov.list_securities()))
+    t2 = threading.Thread(target=lambda: results.append(prov.list_securities()))
+    t1.start()
+    assert started.wait(5)
+    t2.start()
+    release.set()
+    t1.join(5)
+    t2.join(5)
+    assert len(count) == 1 and len(results) == 2 and results[0] == results[1] and results[0]
+
+
+def test_listing_error_body_is_not_cached():
+    server = Server({"LISTING_STATUS": json.dumps({"Information": "rate limit is 25 requests per day"})})
+    prov, _ = make(server, clock=Clock())
+    for _ in range(2):
+        with pytest.raises(ProviderError):
+            prov.list_securities()
+    assert len(server.requests) == 1  # second call is blocked by the cooldown, not served from a cache
+    bad = Server({"LISTING_STATUS": "garbage,no,header\n"})
+    prov2, _ = make(bad, clock=Clock())
+    for _ in range(2):
+        with pytest.raises(ProviderError):
+            prov2.list_securities()
+    assert len(bad.requests) == 2  # a malformed body is not cached either

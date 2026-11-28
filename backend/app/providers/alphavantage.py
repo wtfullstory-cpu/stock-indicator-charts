@@ -137,30 +137,27 @@ class AlphaVantageProvider:
     # ---- FundamentalsProvider ---------------------------------------------
 
     def list_securities(self) -> list[Security]:
+        # cache check, request, error checks and cache store happen in one lock hold, so
+        # concurrent callers never send a second LISTING_STATUS request.
         with self._lock:
             self._require_key()
             text = self._cached("LISTING_STATUS", "")
             if text is None:
                 text = self._request("LISTING_STATUS", None).text
-                fresh = True
-            else:
-                fresh = False
-            if text.lstrip().startswith("{"):
-                try:
-                    body = json.loads(text)
-                except ValueError:
-                    raise ProviderError(_MSG_FAIL) from None
-                if isinstance(body, dict):
-                    self._check_notice(body)
-                raise ProviderError(_MSG_FAIL)
-        reader = csv.DictReader(io.StringIO(text))
-        if not reader.fieldnames or "symbol" not in reader.fieldnames:
-            raise ProviderError(_MSG_FAIL)
-        if fresh:
-            with self._lock:
+                if text.lstrip().startswith("{"):
+                    try:
+                        body = json.loads(text)
+                    except ValueError:
+                        raise ProviderError(_MSG_FAIL) from None
+                    if isinstance(body, dict):
+                        self._check_notice(body)
+                    raise ProviderError(_MSG_FAIL)
+                header = text.split("\n", 1)[0]
+                if "symbol" not in next(csv.reader([header]), []):
+                    raise ProviderError(_MSG_FAIL)
                 self._cache[("LISTING_STATUS", "")] = (self._now(), text)
         out = []
-        for row in reader:
+        for row in csv.DictReader(io.StringIO(text)):
             symbol = (row.get("symbol") or "").strip()
             if symbol and row.get("assetType") == "Stock" and row.get("status") == "Active":
                 out.append(Security("US", symbol, (row.get("name") or "").strip(), "USD", symbol))
