@@ -1,9 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import ChartPanel from "./ChartPanel";
 import type { PanelState } from "./ChartPanel";
 import * as api from "../api";
+import { periodStart } from "../chartOption";
 
 vi.mock("./EChart", () => ({ default: () => <div data-testid="echart" /> }));
 vi.mock("../api");
@@ -144,4 +145,91 @@ test("period, indicator and close interactions", async () => {
 test("asks to select indicators when none selected", async () => {
   setup(indicators, okStatus, { ...panel, indicators: [] });
   expect(await screen.findByText("지표를 선택해 주세요")).toBeInTheDocument();
+});
+
+async function settled(label: string): Promise<HTMLElement> {
+  await screen.findByTestId("echart");
+  return screen.getByLabelText(label);
+}
+
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+test("date inputs show the preset start and today", async () => {
+  setup();
+  const start = (await settled("시작일")) as HTMLInputElement;
+  const end = screen.getByLabelText("종료일") as HTMLInputElement;
+  expect(start.type).toBe("date");
+  expect(end.type).toBe("date");
+  expect(start.value).toBe(periodStart("5Y", new Date()));
+  expect(end.value).toBe(localToday());
+});
+
+test("there is no CUSTOM period button", async () => {
+  setup();
+  await settled("시작일");
+  expect(screen.queryByRole("button", { name: /custom/i })).not.toBeInTheDocument();
+});
+
+test("editing the start date switches to CUSTOM", async () => {
+  const { onChange } = setup();
+  const start = await settled("시작일");
+  fireEvent.change(start, { target: { value: "2020-01-02" } });
+  expect(onChange).toHaveBeenCalledWith({ ...panel, period: "CUSTOM", start: "2020-01-02", end: localToday() });
+});
+
+test("editing the end date switches to CUSTOM keeping the shown start", async () => {
+  const { onChange } = setup();
+  const end = await settled("종료일");
+  fireEvent.change(end, { target: { value: "2025-05-05" } });
+  expect(onChange).toHaveBeenCalledWith({
+    ...panel,
+    period: "CUSTOM",
+    start: periodStart("5Y", new Date()),
+    end: "2025-05-05",
+  });
+});
+
+test("clearing a date input is ignored", async () => {
+  const { onChange } = setup();
+  const start = await settled("시작일");
+  fireEvent.change(start, { target: { value: "" } });
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test("CUSTOM panel requests its range and no period button is pressed", async () => {
+  setup(indicators, okStatus, { ...panel, period: "CUSTOM", start: "2020-01-02", end: "2021-01-02" });
+  await screen.findByTestId("echart");
+  expect(mocked.getSeries).toHaveBeenCalledWith("KR", "005930", ["per"], "2020-01-02", "2021-01-02");
+  for (const name of ["1년", "3년", "5년", "10년", "전체"]) {
+    expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
+  }
+  expect((screen.getByLabelText("시작일") as HTMLInputElement).value).toBe("2020-01-02");
+  expect((screen.getByLabelText("종료일") as HTMLInputElement).value).toBe("2021-01-02");
+});
+
+test("CUSTOM with start after end shows a message and does not fetch", async () => {
+  setup(indicators, okStatus, { ...panel, period: "CUSTOM", start: "2022-01-02", end: "2021-01-02" });
+  expect(await screen.findByText("시작일이 종료일보다 늦습니다")).toBeInTheDocument();
+  expect(mocked.getSeries).not.toHaveBeenCalled();
+});
+
+test("clicking a period button sets that period", async () => {
+  const { onChange } = setup(indicators, okStatus, { ...panel, period: "CUSTOM", start: "2020-01-02", end: "2021-01-02" });
+  await screen.findByTestId("echart");
+  await userEvent.click(screen.getByRole("button", { name: "3년" }));
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ period: "3Y" }));
+});
+
+test("each indicator checkbox label has a color swatch", async () => {
+  setup();
+  await screen.findByTestId("echart");
+  const cb = screen.getByRole("checkbox", { name: "PER" });
+  const sw = cb.closest("label")!.querySelector(".chart-panel__swatch") as HTMLElement;
+  expect(sw).not.toBeNull();
+  expect(sw.style.backgroundColor).toBe("rgb(37, 99, 235)");
+  const price = (await screen.findByRole("checkbox", { name: "주가" })).closest("label")!.querySelector(".chart-panel__swatch") as HTMLElement;
+  expect(price.style.backgroundColor).toBe("rgb(55, 65, 81)");
 });

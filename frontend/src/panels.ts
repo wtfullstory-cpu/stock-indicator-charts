@@ -3,7 +3,9 @@ import type { SecurityRef } from "./api";
 import type { Period } from "./chartOption";
 
 const KEY = "panels:v1";
-const PERIODS: Period[] = ["1Y", "3Y", "5Y", "10Y", "ALL"];
+const PERIODS: Period[] = ["1Y", "3Y", "5Y", "10Y", "ALL", "CUSTOM"];
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isDate = (v: unknown): v is string => typeof v === "string" && DATE.test(v) && !Number.isNaN(Date.parse(v));
 
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 
@@ -17,7 +19,8 @@ function isPanel(v: unknown): v is PanelState {
     (o.market === "KR" || o.market === "US") &&
     PERIODS.includes(o.period as Period) &&
     Array.isArray(o.indicators) &&
-    o.indicators.every((i) => typeof i === "string")
+    o.indicators.every((i) => typeof i === "string") &&
+    (o.period !== "CUSTOM" || (isDate(o.start) && isDate(o.end)))
   );
 }
 

@@ -63,8 +63,10 @@ export function getSeries(
   code: string,
   ids: string[],
   start: string | null,
+  end: string | null = null,
 ): Promise<{ dates: string[]; series: Record<string, (number | null)[]> }> {
   let url = `/api/securities/${enc(market)}/${enc(code)}/series?ids=${enc(ids.join(","))}`;
   if (start !== null) url += `&start=${enc(start)}`;
+  if (end !== null) url += `&end=${enc(end)}`;
   return request(url);
 }

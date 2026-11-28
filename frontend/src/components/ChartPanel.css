@@ -7,6 +7,10 @@
 .chart-panel__periods { display: flex; gap: 4px; }
 .chart-panel__period { border: 1px solid #d0d5dd; background: #fff; border-radius: 4px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
 .chart-panel__period[aria-pressed="true"] { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 600; }
+.chart-panel__dates { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+.chart-panel__dates label { display: inline-flex; align-items: center; gap: 4px; }
+.chart-panel__dates input { font-size: 12px; }
+.chart-panel__swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 2px; }
 .chart-panel__indicators { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
 .chart-panel__indicator { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .chart-panel__indicator--on { font-weight: 600; color: #1d4ed8; }

@@ -45,3 +45,24 @@ test("newPanel defaults", () => {
   expect(a.id).toBeTruthy();
   expect(a.id).not.toBe(b.id);
 });
+
+test("CUSTOM panel with valid dates is restored", () => {
+  const list = [p({ period: "CUSTOM", start: "2020-01-02", end: "2021-01-02" })];
+  localStorage.setItem(KEY, JSON.stringify(list));
+  expect(loadPanels()).toEqual(list);
+});
+
+test("CUSTOM panel with missing or malformed dates is dropped", () => {
+  localStorage.setItem(
+    KEY,
+    JSON.stringify([
+      p({ id: "1", period: "CUSTOM", start: "2020-01-02" }),
+      p({ id: "2", period: "CUSTOM", end: "2020-01-02" }),
+      p({ id: "3", period: "CUSTOM", start: "2020-1-2", end: "2021-01-02" }),
+      p({ id: "4", period: "CUSTOM", start: "2020-01-02", end: "yesterday" }),
+      p({ id: "5", period: "CUSTOM" }),
+      p({ id: "6" }),
+    ]),
+  );
+  expect(loadPanels().map((x) => x.id)).toEqual(["6"]);
+});

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSecurity, getSeries, getStatus } from "../api";
 import type { IndicatorInfo, Market, SecurityRef, Status } from "../api";
-import { buildChart, periodStart } from "../chartOption";
+import { buildChart, indicatorColor, panelRange, periodStart } from "../chartOption";
 import type { Period } from "../chartOption";
 import EChart from "./EChart";
 import "./ChartPanel.css";
@@ -13,6 +13,8 @@ export interface PanelState {
   name: string;
   period: Period;
   indicators: string[];
+  start?: string;
+  end?: string;
 }
 
 interface Props {
@@ -40,6 +42,7 @@ const PERIODS: { id: Period; label: string }[] = [
 ];
 
 const LOADING = "데이터를 받아오는 중입니다. 처음 여는 종목은 수십 초 걸릴 수 있습니다.";
+const BAD_RANGE = "시작일이 종료일보다 늦습니다";
 const UNAVAILABLE = "이 종목은 계산할 수 없는 지표입니다";
 
 function pad(n: number): string {
@@ -48,6 +51,10 @@ function pad(n: number): string {
 function formatUpdated(iso: string): string {
   const d = new Date(iso);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -122,12 +129,16 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info, effectiveKey, fallback]);
 
+  const custom = panel.period === "CUSTOM";
+  const badRange = custom && !!panel.start && !!panel.end && panel.start > panel.end;
+
   // Fetch series.
   useEffect(() => {
-    if (!info || noData || effective.length === 0) return;
+    if (!info || noData || effective.length === 0 || badRange) return;
     const id = ++reqId.current;
     setDataError(null);
-    getSeries(market, code, effective, periodStart(panel.period, new Date())).then(
+    const range = panelRange(panel, new Date());
+    getSeries(market, code, effective, range.start, range.end).then(
       (r) => {
         if (mounted.current && id === reqId.current) setData(r);
       },
@@ -136,7 +147,7 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, noData, market, code, panel.period, effectiveKey, seriesKey]);
+  }, [info, noData, market, code, panel.period, panel.start, panel.end, badRange, effectiveKey, seriesKey]);
 
   // Poll while refreshing.
   const refreshing = status?.refreshing ?? false;
@@ -180,6 +191,21 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
       info.indicators.map((i) => i.id),
     );
   }, [info, data, selected]);
+
+  const shownStart = custom
+    ? (panel.start ?? "")
+    : (periodStart(panel.period, new Date()) ?? data?.dates[0] ?? "");
+  const shownEnd = custom ? (panel.end ?? "") : localToday();
+  const editStart = (v: string) => {
+    if (!v || !shownEnd) return;
+    onChange({ ...panel, period: "CUSTOM", start: v, end: shownEnd });
+  };
+  const editEnd = (v: string) => {
+    if (!v || !shownStart) return;
+    onChange({ ...panel, period: "CUSTOM", start: shownStart, end: v });
+  };
+
+  const allIds = useMemo(() => (info ? info.indicators.map((i) => i.id) : []), [info]);
 
   const toggle = useCallback(
     (id: string) => {
@@ -237,6 +263,8 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
     );
   } else if (effective.length === 0) {
     body = <div>지표를 선택해 주세요</div>;
+  } else if (badRange) {
+    body = <div>{BAD_RANGE}</div>;
   } else if (dataError) {
     body = (
       <div>
@@ -273,6 +301,16 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
           </button>
         ))}
       </div>
+      <div className="chart-panel__dates">
+        <label>
+          시작일
+          <input type="date" value={shownStart} onChange={(e) => editStart(e.target.value)} />
+        </label>
+        <label>
+          종료일
+          <input type="date" value={shownEnd} onChange={(e) => editEnd(e.target.value)} />
+        </label>
+      </div>
       <div className="chart-panel__indicators">
         {(info?.indicators ?? []).map((ind) => {
           const checked = effective.includes(ind.id);
@@ -288,6 +326,11 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
                 checked={checked}
                 disabled={!ind.available}
                 onChange={() => toggle(ind.id)}
+              />
+              <span
+                className="chart-panel__swatch"
+                style={{ backgroundColor: indicatorColor(ind.id, allIds) }}
+                aria-hidden="true"
               />
               {ind.label}
             </label>
