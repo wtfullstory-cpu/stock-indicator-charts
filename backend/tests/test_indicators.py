@@ -25,6 +25,8 @@ def make_quarter(period_end, ni, **overrides):
         equity=200,
         total_equity=220,
         total_liabilities=110,
+        operating_cash_flow=ni * 3,
+        capex=ni,
     )
     fields.update(overrides)
     return Quarter(**fields)
@@ -67,6 +69,7 @@ def test_indicator_table():
         ("net_income", "순이익", "amount"),
         ("op_margin", "영업이익률", "percent"),
         ("debt_ratio", "부채비율", "percent"),
+        ("fcf", "FCF", "amount"),
     ]
 
 
@@ -286,3 +289,34 @@ def test_split_adjusted_share_counts_are_not_adjusted_again():
     dates, s = compute(["eps"], Q, prices, shares)
     assert s["eps"][dates.index(date(2024, 2, 29))] == pytest.approx(46 / (40 * 4))
     assert "eps" in available(Q, prices, shares, shares_adjusted=True)
+
+
+def _fcf_quarters(ocf, capex):
+    return [
+        make_quarter(pe, 10, operating_cash_flow=o, capex=c)
+        for pe, o, c in zip(PERIOD_ENDS, ocf, capex)
+    ]
+
+
+def _fcf_on(qs):
+    _, s = compute(["fcf"], qs, P, S)
+    return dict(zip([p.day for p in P], s["fcf"]))
+
+
+def test_fcf_is_ttm_ocf_minus_capex_from_fourth_filing():
+    qs = _fcf_quarters([10, 20, 30, 40, 50], [5, 5, 10, 20, 5])
+    by_day = _fcf_on(qs)
+    ready = qs[3].filed
+    assert all(v is None for d, v in by_day.items() if d < ready)
+    assert by_day[max(d for d in by_day if d >= ready and d < qs[4].filed)] == 60
+    assert [m.id for m in INDICATORS][-1] == "fcf"
+
+
+def test_fcf_none_when_a_capex_is_missing():
+    qs = _fcf_quarters([10, 20, 30, 40, 50], [5, None, 10, 20, 5])
+    assert set(_fcf_on(qs).values()) == {None}
+
+
+def test_fcf_can_be_negative():
+    qs = _fcf_quarters([1, 1, 1, 1, 1], [5, 5, 5, 5, 5])
+    assert min(v for v in _fcf_on(qs).values() if v is not None) == -16

@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS raw_periods (
     period_end TEXT NOT NULL, filed TEXT NOT NULL,
     revenue REAL, operating_income REAL, net_income REAL,
     equity REAL, total_equity REAL, total_liabilities REAL,
+    operating_cash_flow REAL, capex REAL,
     PRIMARY KEY (market, code, fiscal_year, kind)
 );
 CREATE TABLE IF NOT EXISTS prices (
@@ -58,6 +59,10 @@ class Store:
         self._db = sqlite3.connect(str(path), check_same_thread=False)
         with self._lock:
             self._db.executescript(_SCHEMA)
+            have = {r[1] for r in self._db.execute("PRAGMA table_info(raw_periods)")}
+            for col in ("operating_cash_flow", "capex"):
+                if col not in have:
+                    self._db.execute(f"ALTER TABLE raw_periods ADD COLUMN {col} REAL")
             self._db.commit()
 
     # --- securities ---
@@ -110,20 +115,23 @@ class Store:
         rows = [
             (sec.market, sec.code, p.fiscal_year, p.kind, p.period_end.isoformat(),
              p.filed.isoformat(), p.revenue, p.operating_income, p.net_income,
-             p.equity, p.total_equity, p.total_liabilities)
+             p.equity, p.total_equity, p.total_liabilities, p.operating_cash_flow, p.capex)
             for p in items
         ]
         # Values are replaced, but `filed` keeps the earlier date: an amended report's
         # rcept_no must not move the original disclosure date (ISO text compares as dates).
         with self._lock, self._db:
             self._db.executemany(
-                "INSERT INTO raw_periods VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
+                "INSERT INTO raw_periods (market, code, fiscal_year, kind, period_end, filed, "
+                "revenue, operating_income, net_income, equity, total_equity, total_liabilities, "
+                "operating_cash_flow, capex) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
                 "ON CONFLICT(market, code, fiscal_year, kind) DO UPDATE SET "
                 "period_end = excluded.period_end, "
                 "filed = MIN(raw_periods.filed, excluded.filed), "
                 "revenue = excluded.revenue, operating_income = excluded.operating_income, "
                 "net_income = excluded.net_income, equity = excluded.equity, "
-                "total_equity = excluded.total_equity, total_liabilities = excluded.total_liabilities",
+                "total_equity = excluded.total_equity, total_liabilities = excluded.total_liabilities, "
+                "operating_cash_flow = excluded.operating_cash_flow, capex = excluded.capex",
                 rows,
             )
 
@@ -131,7 +139,8 @@ class Store:
         with self._lock:
             rows = self._db.execute(
                 "SELECT fiscal_year, kind, period_end, filed, revenue, operating_income, "
-                "net_income, equity, total_equity, total_liabilities FROM raw_periods "
+                "net_income, equity, total_equity, total_liabilities, operating_cash_flow, capex "
+                "FROM raw_periods "
                 "WHERE market = ? AND code = ? ORDER BY period_end, fiscal_year, kind",
                 (sec.market, sec.code),
             ).fetchall()

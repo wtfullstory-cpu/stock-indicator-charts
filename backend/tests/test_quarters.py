@@ -62,3 +62,23 @@ def test_duplicate_period_keeps_earliest_filed():
 
 def test_empty_input_returns_empty():
     assert to_quarters([]) == []
+
+
+def test_q4_cash_flow_by_subtraction():
+    def p(kind, end, filed, ocf, capex):
+        return RawPeriod(2023, kind, end, filed, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, ocf, capex)
+
+    def raw(q3=(30, 10)):
+        return [
+            p("Q1", date(2023, 3, 31), date(2023, 5, 15), 10, 5),
+            p("Q2", date(2023, 6, 30), date(2023, 8, 14), 20, 5),
+            p("Q3", date(2023, 9, 30), date(2023, 11, 14), *q3),
+            p("FY", date(2023, 12, 31), date(2024, 3, 1), 100, 40),
+        ]
+
+    q4 = to_quarters(raw())[-1]
+    assert (q4.operating_cash_flow, q4.capex) == (40, 20)
+    q4 = to_quarters(raw((None, 10)))[-1]
+    assert q4.operating_cash_flow is None and q4.capex == 20
+    q4 = to_quarters(raw((30, None)))[-1]
+    assert q4.operating_cash_flow == 40 and q4.capex is None

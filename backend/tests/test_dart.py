@@ -564,3 +564,42 @@ def test_cross_check_skipped_when_a_quarter_is_missing():
     stmt = _cumulative_in_thstrm({k: v for k, v in STMT.items() if k != "11013"}, {"ifrs-full_Revenue"})
     prov, _ = make(Server(stmt=stmt))
     assert set(k for _, k in by_key(prov.raw_periods(SAMSUNG, since_year=2023))) == {"Q2", "Q3", "FY"}
+
+
+# ---- cash flow ----------------------------------------------------------------
+
+M = 1_000_000
+
+
+def test_cash_flow_standalone_values():
+    prov, _ = make()
+    by = by_key(prov.raw_periods(SAMSUNG, since_year=2023))
+    got = {k: (p.operating_cash_flow, p.capex) for k, p in by.items()}
+    assert got[(2023, "Q1")] == (6291774 * M, 13243589 * M)
+    assert got[(2023, "Q2")] == ((14461689 - 6291774) * M, (29373990 - 13243589) * M)
+    assert got[(2023, "Q3")] == ((24192198 - 14461689) * M, (42398379 - 29373990) * M)
+    assert got[(2023, "FY")] == (44137427 * M, 57611292 * M)
+
+
+def test_cash_flow_without_q1_report():
+    stmt = dict(STMT)
+    stmt["11013"] = NO_DATA
+    prov, _ = make(Server(stmt=stmt))
+    by = by_key(prov.raw_periods(SAMSUNG, since_year=2023))
+    assert (2023, "Q1") not in by
+    q2, q3 = by[(2023, "Q2")], by[(2023, "Q3")]
+    assert q2.operating_cash_flow is None and q2.capex is None
+    assert q3.operating_cash_flow == (24192198 - 14461689) * M
+    assert q3.capex == (42398379 - 29373990) * M
+
+
+def test_negative_capex_is_stored_positive():
+    stmt = copy.deepcopy(STMT)
+    for rep in stmt.values():
+        for r in rep["list"]:
+            if r["account_id"] == "ifrs-full_PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities":
+                r["thstrm_amount"] = "-" + r["thstrm_amount"].lstrip("-")
+    prov, _ = make(Server(stmt=stmt))
+    by = by_key(prov.raw_periods(SAMSUNG, since_year=2023))
+    assert by[(2023, "FY")].capex == 57611292 * M
+    assert by[(2023, "Q1")].capex == 13243589 * M

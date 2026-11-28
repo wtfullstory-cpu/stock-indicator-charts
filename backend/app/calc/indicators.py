@@ -34,6 +34,7 @@ INDICATORS: list[IndicatorMeta] = [
     IndicatorMeta("net_income", "순이익", "amount"),
     IndicatorMeta("op_margin", "영업이익률", "percent"),
     IndicatorMeta("debt_ratio", "부채비율", "percent"),
+    IndicatorMeta("fcf", "FCF", "amount"),
 ]
 
 _KNOWN_IDS = {m.id for m in INDICATORS}
@@ -47,6 +48,8 @@ class _Ttm(NamedTuple):
     revenue: float | None
     operating_income: float | None
     net_income: float | None
+    operating_cash_flow: float | None
+    capex: float | None
     ready: date  # latest `filed` among the four quarters
 
 
@@ -97,6 +100,8 @@ def _build_ttms(quarters: list[Quarter]) -> list[_Ttm | None]:
             revenue=_ttm_sum(window, "revenue"),
             operating_income=_ttm_sum(window, "operating_income"),
             net_income=_ttm_sum(window, "net_income"),
+            operating_cash_flow=_ttm_sum(window, "operating_cash_flow"),
+            capex=_ttm_sum(window, "capex"),
             ready=max(q.filed for q in window),
         )
     return out
@@ -187,6 +192,12 @@ def _debt_ratio(c: _Ctx) -> float | None:
     return _pct(c.quarter.total_liabilities, te)
 
 
+def _fcf(c: _Ctx) -> float | None:
+    if c.ttm is None or c.ttm.operating_cash_flow is None or c.ttm.capex is None:
+        return None
+    return c.ttm.operating_cash_flow - c.ttm.capex
+
+
 _FUNCS: dict[str, Callable[[_Ctx], float | None]] = {
     "price": _price,
     "per": _per,
@@ -200,6 +211,7 @@ _FUNCS: dict[str, Callable[[_Ctx], float | None]] = {
     "net_income": _net_income,
     "op_margin": _op_margin,
     "debt_ratio": _debt_ratio,
+    "fcf": _fcf,
 }
 
 

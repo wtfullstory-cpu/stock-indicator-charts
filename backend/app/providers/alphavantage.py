@@ -25,7 +25,7 @@ _MSG_FAIL = "Alpha Vantage에서 데이터를 받지 못했습니다."
 _MSG_CURRENCY = "달러가 아닌 통화로 공시하는 종목은 아직 지원하지 않습니다."
 _LIMIT_WORDS = ("rate limit", "requests per day", "call frequency")
 
-_FLOW = ("revenue", "operating_income", "net_income")
+_FLOW = ("revenue", "operating_income", "net_income", "operating_cash_flow", "capex")
 
 
 def _num(value) -> float | None:
@@ -180,6 +180,7 @@ class AlphaVantageProvider:
             return []
         balance = self._json("BALANCE_SHEET", sec.provider_id)
         earnings = self._json("EARNINGS", sec.provider_id)
+        cashflow = self._json("CASH_FLOW", sec.provider_id)
 
         inc_q = self._quarterly(income, "quarterlyReports")
         bal_q = self._quarterly(balance, "quarterlyReports")
@@ -203,6 +204,11 @@ class AlphaVantageProvider:
         for r in bal_q:
             if (d := _day(r.get("fiscalDateEnding"))) is not None:
                 by_end.setdefault(d, {})["bal"] = r
+
+        cf_by_end: dict[date, dict] = {}
+        for r in self._quarterly(cashflow, "quarterlyReports"):
+            if (d := _day(r.get("fiscalDateEnding"))) is not None:
+                cf_by_end.setdefault(d, r)
 
         annual = self._quarterly(income, "annualReports") or self._quarterly(balance, "annualReports")
         annual_days = [d for r in annual if (d := _day(r.get("fiscalDateEnding"))) is not None]
@@ -232,6 +238,8 @@ class AlphaVantageProvider:
                 continue
             inc, bal = by_end[end].get("inc", {}), by_end[end].get("bal", {})
             equity = _num(bal.get("totalShareholderEquity"))
+            cf = cf_by_end.get(end, {})
+            capex = _num(cf.get("capitalExpenditures"))
             slots[(fiscal_year, k)] = RawPeriod(
                 fiscal_year,
                 "FY" if k == 0 else f"Q{k}",  # type: ignore[arg-type]
@@ -243,6 +251,8 @@ class AlphaVantageProvider:
                 equity,
                 equity,
                 _num(bal.get("totalLiabilities")),
+                _num(cf.get("operatingCashflow")),
+                None if capex is None else abs(capex),
             )
 
         out: list[RawPeriod] = []
@@ -260,6 +270,7 @@ class AlphaVantageProvider:
                         fiscal_year, "FY", q4.period_end, q4.filed,
                         sums["revenue"], sums["operating_income"], sums["net_income"],
                         q4.equity, q4.total_equity, q4.total_liabilities,
+                        sums["operating_cash_flow"], sums["capex"],
                     )
                 )
         out.sort(key=lambda p: (p.period_end, p.kind == "FY"))

@@ -172,3 +172,36 @@ def test_persists_and_creates_parent_directory(tmp_path):
     st.replace_securities("KR", [SS])
     st2 = Store(path)
     assert st2.get_security("KR", "005930") == SS
+
+
+def test_cash_flow_roundtrip():
+    st = make_store()
+    p = RawPeriod(2023, "Q1", date(2023, 3, 31), date(2023, 5, 15), 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.5, 8.5)
+    st.save_raw_periods(SS, [p])
+    assert st.load_raw_periods(SS) == [p]
+    st.save_raw_periods(SS, [RawPeriod(2023, "Q1", date(2023, 3, 31), date(2023, 5, 15), 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 9.0, None)])
+    got = st.load_raw_periods(SS)[0]
+    assert got.operating_cash_flow == 9.0 and got.capex is None
+
+
+def test_old_schema_file_is_migrated(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE raw_periods (market TEXT NOT NULL, code TEXT NOT NULL, fiscal_year INTEGER NOT NULL, "
+        "kind TEXT NOT NULL, period_end TEXT NOT NULL, filed TEXT NOT NULL, revenue REAL, operating_income REAL, "
+        "net_income REAL, equity REAL, total_equity REAL, total_liabilities REAL, "
+        "PRIMARY KEY (market, code, fiscal_year, kind))"
+    )
+    db.execute("INSERT INTO raw_periods VALUES ('KR','005930',2023,'Q1','2023-03-31','2023-05-15',1,2,3,4,5,6)")
+    db.commit()
+    db.close()
+    for _ in range(2):  # reopening is fine
+        st = Store(path)
+        old = st.load_raw_periods(SS)[0]
+        assert old.revenue == 1.0 and old.operating_cash_flow is None and old.capex is None
+    st.save_raw_periods(SS, [RawPeriod(2023, "Q2", date(2023, 6, 30), date(2023, 8, 14), 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)])
+    q2 = [p for p in st.load_raw_periods(SS) if p.kind == "Q2"][0]
+    assert (q2.operating_cash_flow, q2.capex) == (7.0, 8.0)

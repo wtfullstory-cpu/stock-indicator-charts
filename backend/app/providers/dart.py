@@ -4,6 +4,7 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+from dataclasses import replace
 from datetime import date
 
 import httpx
@@ -228,6 +229,9 @@ class DartProvider:
         for year in self._years(since_year):
             # Q3 report's year-to-date amounts, from the same rows as the picked values
             q3_cumulative: dict[str, float | None] = {}
+            # cash-flow amounts in the Q1/half-year/Q3 reports are year-to-date; keyed by
+            # kind so the standalone values do not depend on REPORTS' iteration order
+            cf_ytd: dict[str, tuple[float | None, float | None]] = {}
             for reprt, (kind, month, day) in REPORTS.items():
                 rows = self._statements(sec.provider_id, year, reprt)
                 if not rows:
@@ -245,6 +249,11 @@ class DartProvider:
                 if equity is None:
                     equity = total_equity
                 liabilities = _pick(rows, "Liabilities", bs)
+                cf_op = _pick(rows, "CashFlowsFromUsedInOperatingActivities", ("CF",))
+                cf_capex = _pick(rows, "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", ("CF",))
+                if cf_capex is not None:
+                    cf_capex = abs(cf_capex)
+                cf_ytd[kind] = (cf_op, cf_capex)
                 values = (revenue, op, net, equity, total_equity, liabilities)
                 if all(v is None for v in values):
                     continue
@@ -267,11 +276,35 @@ class DartProvider:
                 out.append(
                     RawPeriod(year, kind, period_end, filed, revenue, op, net, equity, total_equity, liabilities)
                 )
+            out = self._with_cash_flow(out, year, cf_ytd)
             if not self._quarters_consistent(out, year, q3_cumulative):
                 # thstrm_amount is not the 3-month value for this filer/year: a wrong Q4
                 # and TTM would follow, so the whole fiscal year is left out.
                 out = [p for p in out if p.fiscal_year != year]
         return out
+
+    @staticmethod
+    def _with_cash_flow(
+        out: list[RawPeriod], year: int, ytd: dict[str, tuple[float | None, float | None]]
+    ) -> list[RawPeriod]:
+        """Fill operating_cash_flow/capex of the year's periods with standalone values:
+        Q1 = c1, Q2 = c2 - c1, Q3 = c3 - c2 (None when the previous cumulative is missing),
+        FY = the annual amount."""
+        prev = {"Q2": "Q1", "Q3": "Q2"}
+        result = []
+        for p in out:
+            if p.fiscal_year != year or p.kind not in ytd:
+                result.append(p)
+                continue
+            vals = []
+            for i in (0, 1):
+                cur = ytd[p.kind][i]
+                if p.kind in prev:
+                    before = ytd.get(prev[p.kind], (None, None))[i]
+                    cur = None if cur is None or before is None else cur - before
+                vals.append(cur)
+            result.append(replace(p, operating_cash_flow=vals[0], capex=vals[1]))
+        return result
 
     @staticmethod
     def _quarters_consistent(out: list[RawPeriod], year: int, q3_cumulative: dict) -> bool:

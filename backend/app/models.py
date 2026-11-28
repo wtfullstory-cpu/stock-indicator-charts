@@ -26,6 +26,8 @@ class RawPeriod:
     equity: float | None
     total_equity: float | None
     total_liabilities: float | None
+    operating_cash_flow: float | None = None
+    capex: float | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,10 @@ class Quarter:
     equity: float | None
     total_equity: float | None
     total_liabilities: float | None
+    operating_cash_flow: float | None = None
+    capex: float | None = None
+    operating_cash_flow: float | None = None
+    capex: float | None = None
 
 
 @dataclass(frozen=True)

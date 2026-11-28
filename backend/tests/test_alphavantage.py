@@ -33,6 +33,7 @@ class Server:
             "INCOME_STATEMENT": load("av_ibm_income.json"),
             "BALANCE_SHEET": load("av_ibm_balance.json"),
             "EARNINGS": load("av_ibm_earnings.json"),
+            "CASH_FLOW": load("av_ibm_cashflow.json"),
         }
         self.status = status
         self.requests: list[httpx.Request] = []
@@ -66,7 +67,7 @@ def make(server=None, key=KEY, clock=None, sleeps=None):
     return AlphaVantageProvider(key, client=client, sleep=sleeps.append, now=clock), server
 
 
-def synth(income_quarters, balance_quarters=None, annual_end="2023-12-31", currency="USD", earnings=None):
+def synth(income_quarters, balance_quarters=None, annual_end="2023-12-31", currency="USD", earnings=None, cashflow=None):
     """Synthetic responses. income_quarters: {date: (rev, op, net)}; balance_quarters: {date: (liab, equity, shares)}."""
     balance_quarters = balance_quarters if balance_quarters is not None else {}
     inc = {
@@ -86,7 +87,7 @@ def synth(income_quarters, balance_quarters=None, annual_end="2023-12-31", curre
         ],
     }
     earn = {"quarterlyEarnings": [{"fiscalDateEnding": d, "reportedDate": r} for d, r in (earnings or {}).items()]}
-    return Server({"INCOME_STATEMENT": inc, "BALANCE_SHEET": bal, "EARNINGS": earn})
+    return Server({"INCOME_STATEMENT": inc, "BALANCE_SHEET": bal, "EARNINGS": earn, "CASH_FLOW": cashflow if cashflow is not None else {}})
 
 
 def by_key(prov, sec=IBM):
@@ -249,19 +250,19 @@ def test_non_usd_raises():
 
 # ---- requests, cache, errors ----------------------------------------------
 
-def test_three_requests_for_periods_then_shares():
+def test_four_requests_for_periods_then_shares():
     prov, server = make()
     prov.raw_periods(IBM)
     prov.share_counts(IBM)
-    assert sorted(server.functions) == ["BALANCE_SHEET", "EARNINGS", "INCOME_STATEMENT"]
+    assert sorted(server.functions) == ["BALANCE_SHEET", "CASH_FLOW", "EARNINGS", "INCOME_STATEMENT"]
     assert all(r.url.params["symbol"] == "IBM" for r in server.requests)
 
 
-def test_latest_period_end_then_periods_three_requests():
+def test_latest_period_end_then_periods_four_requests():
     prov, server = make()
     assert prov.latest_period_end(IBM) == date(2026, 9, 30)
     prov.raw_periods(IBM)
-    assert len(server.requests) == 3
+    assert len(server.requests) == 4  # EARNINGS is cached; INCOME, BALANCE, CASH_FLOW are new
 
 
 def test_cache_expires_after_ten_minutes():
@@ -280,7 +281,7 @@ def test_requests_are_paced():
     sleeps = []
     prov, _ = make(sleeps=sleeps)
     prov.raw_periods(IBM)
-    assert len(sleeps) == 2 and all(s >= 1.2 for s in sleeps)  # nothing before the first request
+    assert len(sleeps) == 3 and all(s >= 1.2 for s in sleeps)  # nothing before the first request
 
 
 def test_rate_limit_message_and_cooldown():
@@ -326,7 +327,7 @@ def test_information_without_limit_is_key_error():
 
 @pytest.mark.parametrize("body", [{}, {"Error Message": "Invalid API call."}])
 def test_empty_object_means_no_fundamentals(body):
-    server = Server({"INCOME_STATEMENT": body, "BALANCE_SHEET": body, "EARNINGS": body})
+    server = Server({"INCOME_STATEMENT": body, "BALANCE_SHEET": body, "EARNINGS": body, "CASH_FLOW": body})
     prov, _ = make(server)
     assert prov.raw_periods(IBM) == []
     assert prov.share_counts(IBM) == []
@@ -411,8 +412,8 @@ def test_pacing_sleeps_only_the_remaining_interval():
     prov2.latest_period_end(IBM)
     clock.t += 3600
     prov2.raw_periods(IBM)
-    # INCOME hours later: no sleep; BALANCE and the expired EARNINGS follow at once: full wait each
-    assert sleeps == [pytest.approx(1.2)] * 2
+    # INCOME hours later: no sleep; BALANCE, the expired EARNINGS and CASH_FLOW follow at once: full wait each
+    assert sleeps == [pytest.approx(1.2)] * 3
 
 
 @pytest.mark.parametrize("bad", ["NaN", "inf", "-Infinity"])
@@ -495,3 +496,45 @@ def test_all_currencies_unknown_assumes_usd():
 
 def test_provider_declares_shares_split_adjusted():
     assert AlphaVantageProvider.shares_split_adjusted is True
+
+
+# ---- cash flow --------------------------------------------------------------
+
+def test_cash_flow_quarter_and_fy_sum():
+    prov, server = make()
+    by = by_key(prov)
+    q = by[(2025, "Q1")]
+    assert q.period_end == date(2025, 3, 31)
+    assert q.operating_cash_flow == 4370000000 and q.capex == 395000000
+    assert by[(2025, "FY")].operating_cash_flow == 4370000000 + 1701000000 + 3082000000 + 4040000000 == 13193000000
+    assert server.functions.count("CASH_FLOW") == 1
+
+
+def test_unknown_symbol_does_not_request_cash_flow():
+    prov, server = make(Server({"INCOME_STATEMENT": {}, "BALANCE_SHEET": {}, "EARNINGS": {}, "CASH_FLOW": {}}))
+    assert prov.raw_periods(IBM) == []
+    assert "CASH_FLOW" not in server.functions
+
+
+def test_cash_flow_without_quarterly_reports_only_nulls_the_two_values():
+    server = Server({
+        "INCOME_STATEMENT": load("av_ibm_income.json"), "BALANCE_SHEET": load("av_ibm_balance.json"),
+        "EARNINGS": load("av_ibm_earnings.json"), "CASH_FLOW": {},
+    })
+    prov, _ = make(server)
+    by = by_key(prov)
+    ref = by_key(make()[0])
+    assert all(p.operating_cash_flow is None and p.capex is None for p in by.values())
+    assert by[(2025, "Q1")].revenue == ref[(2025, "Q1")].revenue is not None
+    assert by[(2025, "FY")].net_income == ref[(2025, "FY")].net_income
+
+
+def test_capex_none_string_and_negative_value():
+    cf = {"quarterlyReports": [
+        {"fiscalDateEnding": "2023-03-31", "operatingCashflow": "10", "capitalExpenditures": "None"},
+        {"fiscalDateEnding": "2023-06-30", "operatingCashflow": "20", "capitalExpenditures": "-7"},
+    ]}
+    prov, _ = make(synth({"2023-03-31": (1, 1, 1), "2023-06-30": (1, 1, 1)}, cashflow=cf))
+    by = by_key(prov)
+    assert by[(2023, "Q1")].capex is None and by[(2023, "Q1")].operating_cash_flow == 10
+    assert by[(2023, "Q2")].capex == 7

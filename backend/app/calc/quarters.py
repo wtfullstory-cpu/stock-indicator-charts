@@ -1,6 +1,6 @@
 from app.models import Quarter, RawPeriod
 
-_FLOW = ("revenue", "operating_income", "net_income")
+_FLOW = ("revenue", "operating_income", "net_income", "operating_cash_flow", "capex")
 
 
 def _as_quarter(p: RawPeriod, **flow: float | None) -> Quarter:

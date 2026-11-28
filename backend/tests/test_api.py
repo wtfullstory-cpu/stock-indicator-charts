@@ -35,7 +35,7 @@ def test_detail_loads_and_lists_all_12_indicators_with_availability():
     assert r.status_code == 200
     body = r.json()
     assert body["security"]["name"] == "삼성전자"
-    assert len(body["indicators"]) == 12
+    assert len(body["indicators"]) == 13
     by_id = {i["id"]: i for i in body["indicators"]}
     assert set(by_id["price"]) == {"id", "label", "unit", "available"}
     assert by_id["price"]["available"] is True
@@ -130,7 +130,7 @@ def test_first_load_failure_returns_200_with_all_unavailable():
     assert r.status_code == 200
     body = r.json()
     assert body["status"]["loaded"] is False and body["status"]["error"] == "가격 서버 오류"
-    assert len(body["indicators"]) == 12 and not any(i["available"] for i in body["indicators"])
+    assert len(body["indicators"]) == 13 and not any(i["available"] for i in body["indicators"])
     s = c.get("/api/securities/KR/005930/series", params={"ids": "price,per"}).json()
     assert s == {"dates": [], "series": {"price": [], "per": []}}
 
