@@ -5,33 +5,20 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import build_router
 from app.config import Settings, get_settings
-from app.models import Market, RawPeriod, Security, ShareCount
-from app.providers.base import FundamentalsProvider, ProviderError
+from app.models import Market
+from app.providers.alphavantage import AlphaVantageProvider
+from app.providers.base import FundamentalsProvider
 from app.providers.dart import DartProvider
 from app.providers.prices import YFinancePriceProvider
 from app.service import StockService
 from app.store import Store
 
 
-class UnavailableFundamentals:
-    """US placeholder until the SEC EDGAR provider is wired in."""
-
-    def _fail(self):
-        raise ProviderError("미국 종목은 아직 지원하지 않습니다.")
-
-    def list_securities(self) -> list[Security]:
-        self._fail()
-
-    def raw_periods(self, sec: Security, since_year: int | None = None) -> list[RawPeriod]:
-        self._fail()
-
-    def share_counts(self, sec: Security, since_year: int | None = None) -> list[ShareCount]:
-        self._fail()
-
-
 def build_fundamentals(settings: Settings) -> dict[Market, FundamentalsProvider]:
-    # The EDGAR task replaces the "US" placeholder.
-    return {"KR": DartProvider(settings.dart_api_key), "US": UnavailableFundamentals()}
+    return {
+        "KR": DartProvider(settings.dart_api_key),
+        "US": AlphaVantageProvider(settings.alphavantage_api_key),
+    }
 
 
 def build_service(settings: Settings) -> StockService:

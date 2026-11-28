@@ -1,0 +1,634 @@
+{
+ "symbol": "IBM",
+ "annualReports": [
+  {
+   "fiscalDateEnding": "2025-12-31"
+  },
+  {
+   "fiscalDateEnding": "2024-12-31"
+  },
+  {
+   "fiscalDateEnding": "2023-12-31"
+  },
+  {
+   "fiscalDateEnding": "2022-12-31"
+  },
+  {
+   "fiscalDateEnding": "2021-12-31"
+  },
+  {
+   "fiscalDateEnding": "2020-12-31"
+  },
+  {
+   "fiscalDateEnding": "2019-12-31"
+  },
+  {
+   "fiscalDateEnding": "2018-12-31"
+  },
+  {
+   "fiscalDateEnding": "2017-12-31"
+  },
+  {
+   "fiscalDateEnding": "2016-12-31"
+  },
+  {
+   "fiscalDateEnding": "2015-12-31"
+  },
+  {
+   "fiscalDateEnding": "2014-12-31"
+  },
+  {
+   "fiscalDateEnding": "2013-12-31"
+  },
+  {
+   "fiscalDateEnding": "2012-12-31"
+  },
+  {
+   "fiscalDateEnding": "2011-12-31"
+  },
+  {
+   "fiscalDateEnding": "2010-12-31"
+  },
+  {
+   "fiscalDateEnding": "2009-12-31"
+  },
+  {
+   "fiscalDateEnding": "2008-12-31"
+  },
+  {
+   "fiscalDateEnding": "2007-12-31"
+  },
+  {
+   "fiscalDateEnding": "2006-12-31"
+  }
+ ],
+ "quarterlyReports": [
+  {
+   "fiscalDateEnding": "2026-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "118806000000",
+   "totalShareholderEquity": "35537000000",
+   "commonStockSharesOutstanding": "953523487"
+  },
+  {
+   "fiscalDateEnding": "2026-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "117558000000",
+   "totalShareholderEquity": "34452000000",
+   "commonStockSharesOutstanding": "952700000"
+  },
+  {
+   "fiscalDateEnding": "2026-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "123174000000",
+   "totalShareholderEquity": "32974000000",
+   "commonStockSharesOutstanding": "952100000"
+  },
+  {
+   "fiscalDateEnding": "2025-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "119140000000",
+   "totalShareholderEquity": "32648000000",
+   "commonStockSharesOutstanding": "952400000"
+  },
+  {
+   "fiscalDateEnding": "2025-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "118322000000",
+   "totalShareholderEquity": "27905000000",
+   "commonStockSharesOutstanding": "948900000"
+  },
+  {
+   "fiscalDateEnding": "2025-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "120997000000",
+   "totalShareholderEquity": "27509000000",
+   "commonStockSharesOutstanding": "946700000"
+  },
+  {
+   "fiscalDateEnding": "2025-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "118715000000",
+   "totalShareholderEquity": "26880000000",
+   "commonStockSharesOutstanding": "945400000"
+  },
+  {
+   "fiscalDateEnding": "2024-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "109782000000",
+   "totalShareholderEquity": "27307000000",
+   "commonStockSharesOutstanding": "942400000"
+  },
+  {
+   "fiscalDateEnding": "2024-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "109809000000",
+   "totalShareholderEquity": "24448000000",
+   "commonStockSharesOutstanding": "923600000"
+  },
+  {
+   "fiscalDateEnding": "2024-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "109744000000",
+   "totalShareholderEquity": "24026000000",
+   "commonStockSharesOutstanding": "934397595"
+  },
+  {
+   "fiscalDateEnding": "2024-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "113836000000",
+   "totalShareholderEquity": "23261000000",
+   "commonStockSharesOutstanding": "933400000"
+  },
+  {
+   "fiscalDateEnding": "2023-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "112628000000",
+   "totalShareholderEquity": "22533000000",
+   "commonStockSharesOutstanding": "927300000"
+  },
+  {
+   "fiscalDateEnding": "2023-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "106165000000",
+   "totalShareholderEquity": "23081000000",
+   "commonStockSharesOutstanding": "923673300"
+  },
+  {
+   "fiscalDateEnding": "2023-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "109942000000",
+   "totalShareholderEquity": "22201000000",
+   "commonStockSharesOutstanding": "919452496"
+  },
+  {
+   "fiscalDateEnding": "2023-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "111965000000",
+   "totalShareholderEquity": "21604000000",
+   "commonStockSharesOutstanding": "917845279"
+  },
+  {
+   "fiscalDateEnding": "2022-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "105222000000",
+   "totalShareholderEquity": "21944000000",
+   "commonStockSharesOutstanding": "915900000"
+  },
+  {
+   "fiscalDateEnding": "2022-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "105703000000",
+   "totalShareholderEquity": "20076000000",
+   "commonStockSharesOutstanding": "904100000"
+  },
+  {
+   "fiscalDateEnding": "2022-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "108027000000",
+   "totalShareholderEquity": "19409000000",
+   "commonStockSharesOutstanding": "910700000"
+  },
+  {
+   "fiscalDateEnding": "2022-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "114163000000",
+   "totalShareholderEquity": "19050000000",
+   "commonStockSharesOutstanding": "909226136"
+  },
+  {
+   "fiscalDateEnding": "2021-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "113005000000",
+   "totalShareholderEquity": "18901000000",
+   "commonStockSharesOutstanding": "904641001"
+  },
+  {
+   "fiscalDateEnding": "2021-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "121857000000",
+   "totalShareholderEquity": "22228000000",
+   "commonStockSharesOutstanding": "906000000"
+  },
+  {
+   "fiscalDateEnding": "2021-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "124747000000",
+   "totalShareholderEquity": "21942000000",
+   "commonStockSharesOutstanding": "904200000"
+  },
+  {
+   "fiscalDateEnding": "2021-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "127116000000",
+   "totalShareholderEquity": "21389000000",
+   "commonStockSharesOutstanding": "901746065"
+  },
+  {
+   "fiscalDateEnding": "2020-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "135245000000",
+   "totalShareholderEquity": "20597000000",
+   "commonStockSharesOutstanding": "899000000"
+  },
+  {
+   "fiscalDateEnding": "2020-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "132794000000",
+   "totalShareholderEquity": "21208000000",
+   "commonStockSharesOutstanding": "897292233"
+  },
+  {
+   "fiscalDateEnding": "2020-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "133512000000",
+   "totalShareholderEquity": "20551000000",
+   "commonStockSharesOutstanding": "894900000"
+  },
+  {
+   "fiscalDateEnding": "2020-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "133275000000",
+   "totalShareholderEquity": "19999000000",
+   "commonStockSharesOutstanding": "895000000"
+  },
+  {
+   "fiscalDateEnding": "2019-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "131201000000",
+   "totalShareholderEquity": "20841000000",
+   "commonStockSharesOutstanding": "893700000"
+  },
+  {
+   "fiscalDateEnding": "2019-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "131525000000",
+   "totalShareholderEquity": "17956000000",
+   "commonStockSharesOutstanding": "892800000"
+  },
+  {
+   "fiscalDateEnding": "2019-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "136876000000",
+   "totalShareholderEquity": "17645000000",
+   "commonStockSharesOutstanding": "890831801"
+  },
+  {
+   "fiscalDateEnding": "2019-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "114319000000",
+   "totalShareholderEquity": "16481000000",
+   "commonStockSharesOutstanding": "893900000"
+  },
+  {
+   "fiscalDateEnding": "2018-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "106452000000",
+   "totalShareholderEquity": "16796000000",
+   "commonStockSharesOutstanding": "905200000"
+  },
+  {
+   "fiscalDateEnding": "2018-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "102072000000",
+   "totalShareholderEquity": "19784000000",
+   "commonStockSharesOutstanding": "915200000"
+  },
+  {
+   "fiscalDateEnding": "2018-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "102974000000",
+   "totalShareholderEquity": "18520000000",
+   "commonStockSharesOutstanding": "919400000"
+  },
+  {
+   "fiscalDateEnding": "2018-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "106995000000",
+   "totalShareholderEquity": "18166000000",
+   "commonStockSharesOutstanding": "925400000"
+  },
+  {
+   "fiscalDateEnding": "2017-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "107631000000",
+   "totalShareholderEquity": "17594000000",
+   "commonStockSharesOutstanding": "928900000"
+  },
+  {
+   "fiscalDateEnding": "2017-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "101879000000",
+   "totalShareholderEquity": "19627000000",
+   "commonStockSharesOutstanding": "933200000"
+  },
+  {
+   "fiscalDateEnding": "2017-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "101951000000",
+   "totalShareholderEquity": "18419000000",
+   "commonStockSharesOutstanding": "939600000"
+  },
+  {
+   "fiscalDateEnding": "2017-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "99047000000",
+   "totalShareholderEquity": "18327000000",
+   "commonStockSharesOutstanding": "947800000"
+  },
+  {
+   "fiscalDateEnding": "2016-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "99078000000",
+   "totalShareholderEquity": "18246000000",
+   "commonStockSharesOutstanding": "952700000"
+  },
+  {
+   "fiscalDateEnding": "2016-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "98447000000",
+   "totalShareholderEquity": "17010000000",
+   "commonStockSharesOutstanding": "957300000"
+  },
+  {
+   "fiscalDateEnding": "2016-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "102167000000",
+   "totalShareholderEquity": "15733000000",
+   "commonStockSharesOutstanding": "960500000"
+  },
+  {
+   "fiscalDateEnding": "2016-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "103784000000",
+   "totalShareholderEquity": "14925000000",
+   "commonStockSharesOutstanding": "964400000"
+  },
+  {
+   "fiscalDateEnding": "2015-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "96071000000",
+   "totalShareholderEquity": "14262000000",
+   "commonStockSharesOutstanding": "972800000"
+  },
+  {
+   "fiscalDateEnding": "2015-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "95198000000",
+   "totalShareholderEquity": "13294000000",
+   "commonStockSharesOutstanding": "979000000"
+  },
+  {
+   "fiscalDateEnding": "2015-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "98892000000",
+   "totalShareholderEquity": "13684000000",
+   "commonStockSharesOutstanding": "986700000"
+  },
+  {
+   "fiscalDateEnding": "2015-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "99748000000",
+   "totalShareholderEquity": "12141000000",
+   "commonStockSharesOutstanding": "992300000"
+  },
+  {
+   "fiscalDateEnding": "2014-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "105518000000",
+   "totalShareholderEquity": "11868000000",
+   "commonStockSharesOutstanding": "995400000"
+  },
+  {
+   "fiscalDateEnding": "2014-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "104516000000",
+   "totalShareholderEquity": "14255000000",
+   "commonStockSharesOutstanding": "997700000"
+  },
+  {
+   "fiscalDateEnding": "2014-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "106801000000",
+   "totalShareholderEquity": "17377000000",
+   "commonStockSharesOutstanding": "1005100000"
+  },
+  {
+   "fiscalDateEnding": "2014-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "105906000000",
+   "totalShareholderEquity": "16607000000",
+   "commonStockSharesOutstanding": "1041800000"
+  },
+  {
+   "fiscalDateEnding": "2013-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "103294000000",
+   "totalShareholderEquity": "22792000000",
+   "commonStockSharesOutstanding": "1080000000"
+  },
+  {
+   "fiscalDateEnding": "2013-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "97837000000",
+   "totalShareholderEquity": "19877000000",
+   "commonStockSharesOutstanding": "1098800000"
+  },
+  {
+   "fiscalDateEnding": "2013-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "97270000000",
+   "totalShareholderEquity": "17756000000",
+   "commonStockSharesOutstanding": "1109400000"
+  },
+  {
+   "fiscalDateEnding": "2013-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "98044000000",
+   "totalShareholderEquity": "19092000000",
+   "commonStockSharesOutstanding": "1124000000"
+  },
+  {
+   "fiscalDateEnding": "2012-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "100229000000",
+   "totalShareholderEquity": "18860000000",
+   "commonStockSharesOutstanding": "1136400000"
+  },
+  {
+   "fiscalDateEnding": "2012-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "94111000000",
+   "totalShareholderEquity": "21541000000",
+   "commonStockSharesOutstanding": "1149300000"
+  },
+  {
+   "fiscalDateEnding": "2012-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "93268000000",
+   "totalShareholderEquity": "20472000000",
+   "commonStockSharesOutstanding": "1161900000"
+  },
+  {
+   "fiscalDateEnding": "2012-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "94564000000",
+   "totalShareholderEquity": "20701000000",
+   "commonStockSharesOutstanding": "1174200000"
+  },
+  {
+   "fiscalDateEnding": "2011-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "96198000000",
+   "totalShareholderEquity": "20138000000",
+   "commonStockSharesOutstanding": "1188700000"
+  },
+  {
+   "fiscalDateEnding": "2011-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "87780000000",
+   "totalShareholderEquity": "22291000000",
+   "commonStockSharesOutstanding": "1204900000"
+  },
+  {
+   "fiscalDateEnding": "2011-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "90263000000",
+   "totalShareholderEquity": "23127000000",
+   "commonStockSharesOutstanding": "1221400000"
+  },
+  {
+   "fiscalDateEnding": "2011-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "90185000000",
+   "totalShareholderEquity": "22671000000",
+   "commonStockSharesOutstanding": "1240000000"
+  },
+  {
+   "fiscalDateEnding": "2010-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "90280000000",
+   "totalShareholderEquity": "23046000000",
+   "commonStockSharesOutstanding": "1258400000"
+  },
+  {
+   "fiscalDateEnding": "2010-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "84815000000",
+   "totalShareholderEquity": "22238000000",
+   "commonStockSharesOutstanding": "1272800000"
+  },
+  {
+   "fiscalDateEnding": "2010-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "82244000000",
+   "totalShareholderEquity": "21059000000",
+   "commonStockSharesOutstanding": "1296700000"
+  },
+  {
+   "fiscalDateEnding": "2010-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "83059000000",
+   "totalShareholderEquity": "22033000000",
+   "commonStockSharesOutstanding": "1321600000"
+  },
+  {
+   "fiscalDateEnding": "2009-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "86267000000",
+   "totalShareholderEquity": "22637000000",
+   "commonStockSharesOutstanding": "1340700000"
+  },
+  {
+   "fiscalDateEnding": "2009-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "85182000000",
+   "totalShareholderEquity": "18395000000",
+   "commonStockSharesOutstanding": "1338200000"
+  },
+  {
+   "fiscalDateEnding": "2009-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "88182000000",
+   "totalShareholderEquity": "15379000000",
+   "commonStockSharesOutstanding": "1336900000"
+  },
+  {
+   "fiscalDateEnding": "2009-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "88251000000",
+   "totalShareholderEquity": "13601000000",
+   "commonStockSharesOutstanding": "1349500000"
+  },
+  {
+   "fiscalDateEnding": "2008-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "96059000000",
+   "totalShareholderEquity": "13465000000",
+   "commonStockSharesOutstanding": "1344300000"
+  },
+  {
+   "fiscalDateEnding": "2008-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "88391000000",
+   "totalShareholderEquity": "27519000000",
+   "commonStockSharesOutstanding": "1379100000"
+  },
+  {
+   "fiscalDateEnding": "2008-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "92664000000",
+   "totalShareholderEquity": "28264000000",
+   "commonStockSharesOutstanding": "1395800000"
+  },
+  {
+   "fiscalDateEnding": "2008-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "93095000000",
+   "totalShareholderEquity": "28728000000",
+   "commonStockSharesOutstanding": "1404300000"
+  },
+  {
+   "fiscalDateEnding": "2007-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "91961000000",
+   "totalShareholderEquity": "28470000000",
+   "commonStockSharesOutstanding": "1383000000"
+  },
+  {
+   "fiscalDateEnding": "2007-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "88063000000",
+   "totalShareholderEquity": "20546000000",
+   "commonStockSharesOutstanding": "1405800000"
+  },
+  {
+   "fiscalDateEnding": "2007-06-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "85792000000",
+   "totalShareholderEquity": "16756000000",
+   "commonStockSharesOutstanding": "1460800000"
+  },
+  {
+   "fiscalDateEnding": "2007-03-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "73810000000",
+   "totalShareholderEquity": "27809000000",
+   "commonStockSharesOutstanding": "1522800000"
+  },
+  {
+   "fiscalDateEnding": "2006-12-31",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "74728000000",
+   "totalShareholderEquity": "28506000000",
+   "commonStockSharesOutstanding": "1499500000"
+  },
+  {
+   "fiscalDateEnding": "2006-09-30",
+   "reportedCurrency": "USD",
+   "totalLiabilities": "69907000000",
+   "totalShareholderEquity": "34248000000",
+   "commonStockSharesOutstanding": "1534300000"
+  }
+ ]
+}

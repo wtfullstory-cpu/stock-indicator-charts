@@ -12,6 +12,7 @@ from app.calc.quarters import to_quarters
 from app.config import Settings
 from app.main import build_fundamentals
 from app.models import Security
+from app.providers.alphavantage import AlphaVantageProvider
 from app.providers.base import ProviderError
 from app.providers.dart import DartProvider, parse_amount
 
@@ -480,8 +481,11 @@ def test_requests_are_paced():
 
 
 def test_build_fundamentals_wires_dart_for_kr():
-    prov = build_fundamentals(Settings(dart_api_key="k", sec_contact_email=None, db_path=Path("x.db")))["KR"]
-    assert isinstance(prov, DartProvider)
+    fund = build_fundamentals(
+        Settings(dart_api_key="k", alphavantage_api_key="a", sec_contact_email=None, db_path=Path("x.db"))
+    )
+    assert isinstance(fund["KR"], DartProvider)
+    assert isinstance(fund["US"], AlphaVantageProvider)
 
 
 def test_share_counts_fetches_years_missing_from_the_raw_periods_cache():

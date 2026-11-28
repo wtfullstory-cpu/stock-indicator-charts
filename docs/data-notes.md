@@ -73,7 +73,18 @@ DART 호출 수는 한 번 실행에 21회다(이 작업 전체로는 약 70회)
 
 `<result><status/><message/><list>…</list></result>` 구조. `<list>`의 필드: `corp_code, corp_name, corp_eng_name, stock_code, modify_date`. 상장하지 않은 회사는 `<stock_code>` 요소가 비어 있다(`<stock_code> </stock_code>`).
 
-## EDGAR (미확인)
+## Alpha Vantage (미국, 2026-11-28 확인)
+
+SEC EDGAR가 이 프로그램의 요청을 403으로 거절하고(브라우저에서는 열린다) 원인을 확인하지 못해, 사용자가 미국 출처를 Alpha Vantage로 바꾸기로 승인했다(계획 Task 5 대신 Task 14). 아래는 공개 demo 키로 IBM을 받아 확인한 사실이다. fixture `av_ibm_*.json`은 그 원본에서 쓰는 필드만 남긴 것이고 `av_listing_sample.csv`는 LISTING_STATUS 응답에서 줄인 표본이다(비활성 종목 두 행은 실제 응답에 없어 합성했다).
+
+- 주소: `https://www.alphavantage.co/query?function=<F>&symbol=<T>&apikey=<KEY>`. F = `INCOME_STATEMENT`, `BALANCE_SHEET`, `EARNINGS`(JSON), `LISTING_STATUS`(CSV, symbol 없음).
+- `quarterlyReports`는 최신순 81개(2006-09 ~ 2026-09). 값은 문자열이고 없는 값은 `"None"`. 흐름 값은 4분기 포함 모두 3개월 값이다(2025년 네 분기 합 = 연간 67,536,000,000). 그래서 제공자가 네 분기 합으로 FY를 만들고 `to_quarters`가 Q4를 복원한다.
+- `annualReports[].fiscalDateEnding`으로 결산월을 안다. `EARNINGS.quarterlyEarnings[]`에 `fiscalDateEnding`, `reportedDate`가 있다(공시일 `filed`로 사용).
+- 오류·한도 응답은 HTTP 200에 `{"Information": ...}`, `{"Note": ...}`, `{"Error Message": ...}`이다. 모르는 종목은 `{}`. demo 키를 쓴 LISTING 등은 `Information`으로 키 안내가 온다.
+- 무료 한도는 하루 25회. 종목 하나에 3회(INCOME, BALANCE, EARNINGS).
+- 자본은 `totalShareholderEquity` 하나뿐이라 지배주주 자본을 구분하지 못한다(equity = total_equity). 52/53주 결산 회사는 결산일이 달 초(7일 이하)로 오므로 그 날짜는 전달로 본다.
+
+## EDGAR (미확인, 사용하지 않음)
 
 SEC가 `User-Agent: stock-indicator-charts <이메일>` 헤더를 단 요청도 403으로 거부했다(`www.sec.gov/robots.txt`, `data.sec.gov/submissions`도 같음). 첫 요청이 "Undeclared Automated Tool", 이후 "Request Rate Threshold Exceeded". 이 환경의 네트워크 또는 헤더 형식 문제로 보이며 원인은 확인하지 못했다. 다른 User-Agent로 우회하지 않았다.
 

@@ -181,14 +181,11 @@ def test_failed_refresh_is_not_rescheduled_on_every_detail_call():
     assert len(prices.calls) == n + 1
 
 
-def test_us_placeholder_notice_under_search():
-    from app.main import UnavailableFundamentals
-
+def test_us_provider_failure_notice_under_search():
     store = Store(":memory:")
-    svc = StockService(store, {"KR": FakeFund(), "US": UnavailableFundamentals()}, FakePrices(), now=lambda: T0)
+    us = FakeFund(kind="US")
+    us.list_error = ProviderError(".env에 ALPHAVANTAGE_API_KEY를 설정해 주세요. alphavantage.co에서 무료로 발급받을 수 있습니다.")
+    svc = StockService(store, {"KR": FakeFund(), "US": us}, FakePrices(), now=lambda: T0)
     body = TestClient(create_app(svc)).get("/api/search", params={"q": "삼성"}).json()
     assert [r["code"] for r in body["results"]] == ["005930"]
-    assert body["notice"] == "미국 종목은 아직 지원하지 않습니다."
-    for call in (lambda: UnavailableFundamentals().raw_periods(AAPL), lambda: UnavailableFundamentals().share_counts(AAPL)):
-        with pytest.raises(ProviderError, match="^미국 종목은 아직 지원하지 않습니다.$"):
-            call()
+    assert body["notice"] == str(us.list_error)

@@ -13,6 +13,8 @@ UNKNOWN_ERROR = "데이터를 받는 중 알 수 없는 오류가 발생했습�
 _REFRESH_AFTER = timedelta(hours=24)
 # 마지막 시도(성공·실패 무관) 후 이 시간 안에는 다시 갱신하지 않는다.
 _RETRY_AFTER = timedelta(minutes=10)
+# 가장 최근 분기 결산일로부터 이 기간 안에는 요청 한도가 있는 제공자에게 새 분기를 묻지 않는다.
+_PROBE_AFTER = timedelta(days=105)
 _MARKETS: tuple[Market, ...] = ("KR", "US")
 
 
@@ -129,6 +131,24 @@ class StockService:
             with self._guard:
                 self._running.discard(key)
 
+    def _fundamentals_current(self, sec: Security, provider: FundamentalsProvider) -> bool:
+        """True when a metered provider (one with `latest_period_end`) has nothing new to fetch.
+
+        Saves its request quota: no fundamentals request within _PROBE_AFTER of the latest stored
+        period_end; after that one cheap probe decides whether a new quarter exists.
+        """
+        probe = getattr(provider, "latest_period_end", None)
+        if probe is None:
+            return False
+        stored = self._store.load_raw_periods(sec)
+        if not stored:
+            return False
+        latest = max(p.period_end for p in stored)
+        if self._now().date() - latest < _PROBE_AFTER:
+            return True
+        newest = probe(sec)
+        return newest is None or newest <= latest
+
     def _fetch(self, sec: Security) -> None:
         store = self._store
         try:
@@ -138,13 +158,17 @@ class StockService:
             bars, full = self._prices.prices(sec, since)
             store.save_prices(sec, bars, replace=full)
 
+            provider = self._fundamentals[sec.market]
+            if self._fundamentals_current(sec, provider):
+                store.set_fetch_ok(sec, self._now())
+                return
+
             period_since = share_since = None
             if sec.market == "KR":
                 years = [p.fiscal_year for p in store.load_raw_periods(sec)]
                 period_since = max(years) if years else None
                 share_years = [s.day.year for s in store.load_shares(sec)]
                 share_since = max(share_years) if share_years else None
-            provider = self._fundamentals[sec.market]
             store.save_raw_periods(sec, provider.raw_periods(sec, period_since))
             store.save_shares(sec, provider.share_counts(sec, share_since))
         except Exception as exc:  # noqa: BLE001 - recorded, never propagated

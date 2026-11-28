@@ -334,3 +334,95 @@ def test_no_stored_periods_means_full_period_fetch():
     svc.ensure_loaded(SS)
     svc.refresh(SS)
     assert fund.calls[-2:] == [("raw", None), ("shares", 2022)]
+
+
+# ---- metered provider (Alpha Vantage): fundamentals refresh is skipped to save requests ----
+
+class MeteredFund(FakeFund):
+    def __init__(self, probe=None, **kw):
+        super().__init__(kind="US", **kw)
+        self.probe = probe
+        self.probes = 0
+
+    def latest_period_end(self, sec):
+        self.probes += 1
+        return self.probe
+
+
+def metered(fund, now_value):
+    store = Store(":memory:")
+    prices = FakePrices(full=False)
+    svc = StockService(store, {"KR": FakeFund(), "US": fund}, prices, now=lambda: now_value)
+    svc.ensure_loaded(AAPL)  # first load
+    return svc, store, prices
+
+
+LAST = date(2022, 12, 31)  # the latest period_end in periods()
+
+
+def test_metered_provider_first_load_fetches():
+    fund = MeteredFund(probe=LAST)
+    svc, store, _ = metered(fund, datetime(2022, 12, 31, tzinfo=timezone.utc))
+    assert fund.calls == [("raw", None), ("shares", None)] and fund.probes == 0
+    assert store.load_raw_periods(AAPL) and store.load_shares(AAPL)
+    assert svc.status(AAPL).error is None
+
+
+def test_metered_provider_skipped_within_105_days():
+    fund = MeteredFund(probe=date(2023, 3, 31))
+    svc, store, prices = metered(fund, datetime(2022, 12, 31, tzinfo=timezone.utc))
+    # 104 days after the stored latest period_end (2022-12-31)
+    day104 = datetime(2022, 12, 31, tzinfo=timezone.utc) + timedelta(days=104)
+    svc._now = lambda: day104
+    n_calls = len(fund.calls)
+    svc.refresh(AAPL)
+    assert len(fund.calls) == n_calls and fund.probes == 0
+    assert len(prices.calls) == 2  # prices were still refreshed
+    st = svc.status(AAPL)
+    assert st.error is None and st.updated_at == day104
+
+
+def test_metered_provider_probe_no_new_quarter_skips():
+    fund = MeteredFund(probe=LAST)
+    svc, store, prices = metered(fund, datetime(2022, 12, 31, tzinfo=timezone.utc))
+    later = datetime(2023, 4, 15, tzinfo=timezone.utc)  # 105 days after 2022-12-31
+    svc._now = lambda: later
+    n_calls = len(fund.calls)
+    svc.refresh(AAPL)
+    assert fund.probes == 1 and len(fund.calls) == n_calls
+    assert svc.status(AAPL).updated_at == later and svc.status(AAPL).error is None
+    fund.probe = None  # unknown / no data
+    svc.refresh(AAPL)
+    assert fund.probes == 2 and len(fund.calls) == n_calls
+
+
+def test_metered_provider_probe_new_quarter_fetches():
+    fund = MeteredFund(probe=date(2023, 3, 31))
+    svc, store, _ = metered(fund, datetime(2022, 12, 31, tzinfo=timezone.utc))
+    later = datetime(2023, 4, 15, tzinfo=timezone.utc)
+    svc._now = lambda: later
+    svc.refresh(AAPL)
+    assert fund.probes == 1
+    assert fund.calls[-2:] == [("raw", None), ("shares", None)]  # US always asks for the full history
+
+
+def test_metered_probe_error_is_recorded():
+    fund = MeteredFund(probe=date(2023, 3, 31))
+    svc, store, _ = metered(fund, datetime(2022, 12, 31, tzinfo=timezone.utc))
+    svc._now = lambda: datetime(2023, 6, 1, tzinfo=timezone.utc)
+
+    def boom(sec):
+        raise ProviderError("한도")
+
+    fund.latest_period_end = boom
+    svc.refresh(AAPL)
+    assert svc.status(AAPL).error == "한도"
+
+
+def test_kr_provider_unaffected():
+    # KR (no latest_period_end) is fetched incrementally on every refresh, however recent the stored data is
+    svc, store, fund, _ = make(prices=FakePrices(full=False), now=lambda: datetime(2023, 1, 5, tzinfo=timezone.utc))
+    svc.ensure_loaded(SS)
+    n = len(fund.calls)
+    svc.refresh(SS)  # only 5 days after the stored period_end
+    assert fund.calls[n:] == [("raw", 2022), ("shares", 2022)]

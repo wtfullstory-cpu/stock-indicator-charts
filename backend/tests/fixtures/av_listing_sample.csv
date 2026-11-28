@@ -1,0 +1,33 @@
+symbol,name,exchange,assetType,ipoDate,delistingDate,status
+-P-HIZ,Presurance Holdings Inc,NASDAQ,Stock,2023-08-30,null,Active
+A,Agilent Technologies Inc,NYSE,Stock,1999-11-18,null,Active
+AA,Alcoa Corp,NYSE,Stock,2016-10-18,null,Active
+AAAC,COLUMBIA AAA CLO ETF ,NYSE,Stock,2025-12-11,null,Active
+AAAD,PGIM AAA CLO AGGREGATE DURATION ETF ,NYSE ARCA,Stock,2026-06-03,null,Active
+AAC,Ares Acquisition Corp III - Class A,NYSE,Stock,2026-08-27,null,Active
+AAC-U,Ares Acquisition Corp III - Units (1 Ord Share Class A & 1/10 War),NYSE,Stock,2026-06-30,null,Active
+AAC-WS,Ares Acquisition Corporation - Warrants (01/01/9999),NYSE,Stock,2021-03-25,null,Active
+AACB,ALLIANCE ATLANTIS COMMUNICATIONS INC Foreign,NASDAQ,Stock,2025-04-07,null,Active
+AACBR,Artius II Acquisition Inc Rights,NASDAQ,Stock,2025-04-07,null,Active
+AAPL,Apple Inc,NASDAQ,Stock,1980-12-12,null,Active
+IBM,International Business Machines Corp,NYSE,Stock,1962-01-02,null,Active
+AACG,ATA Creativity Global,NASDAQ,Stock,2008-01-29,null,Active
+AACI,Armada Acquisition Corp I,NASDAQ,Stock,2021-11-10,null,Active
+AACIU,Armada Acquisition Corp III - Units (1 Ord Cls A & 1/2 War),NASDAQ,Stock,2026-02-18,null,Active
+AACIW,Armada Acquisition Corp I - Warrants (13/08/2026),NASDAQ,Stock,2021-11-11,null,Active
+AACO,Abony Acquisition Corp I - Class A,NASDAQ,Stock,2026-04-13,null,Active
+AACOU,Abony Acquisition Corp I - Units (1 Ord Cls A & 1/3 War),NASDAQ,Stock,2026-02-19,null,Active
+AACOW,Abony Acquisition Corp I - Warrants(29/01/2031),NASDAQ,Stock,2026-04-15,null,Active
+AACP,Apogee Acquisition Corp - Class A,NASDAQ,Stock,2026-05-28,null,Active
+AACPR,Apogee Acquisition Corp,NASDAQ,Stock,2026-05-28,null,Active
+AACPU,Apogee Acquisition Corp - Units (1 Ord Cls A & 1 Rts 1 War),NASDAQ,Stock,2026-04-07,null,Active
+AAA,ALTERNATIVE ACCESS FIRST PRIORITY CLO BOND ETF ,NYSE,ETF,2020-09-09,null,Active
+AAAA,AMPLIUS AGGRESSIVE ASSET ALLOCATION ETF ,BATS,ETF,2025-07-16,null,Active
+AAAB,Corgi FTSE Aaa-A Intermediate Corporate Bond ETF,BATS,ETF,2026-10-16,null,Active
+AAAP,Pacer Barings CLO Market Flex ETF,NASDAQ,ETF,2026-06-23,null,Active
+AAAU,Goldman Sachs Physical Gold ETF,BATS,ETF,2018-08-15,null,Active
+AADR,ADVISORSHARES DORSEY WRIGHT ADR ETF ,NASDAQ,ETF,2010-07-21,null,Active
+AAEQ,ALPHA ARCHITECT US EQUITY 2 ETF ,NASDAQ,ETF,2025-12-10,null,Active
+AALG,LEVERAGE SHARES 2X LONG AAL DAILY ETF ,NASDAQ,ETF,2025-07-11,null,Active
+ZZDEL,Delisted Example Corp,NYSE,Stock,2001-01-01,2020-05-05,Delisted
+ZZINA,Inactive Example Inc ,NASDAQ,Stock,2001-01-01,2020-05-05,Inactive

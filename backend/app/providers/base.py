@@ -19,7 +19,8 @@ class FundamentalsProvider(Protocol):
         self, sec: Security, since_year: int | None = None
     ) -> list[ShareCount]: ...
 
-    # since_year: 그 회계연도부터만 받는다. EDGAR는 한 번에 전체를 받으므로 이 인자를 무시한다.
+    # since_year: 그 회계연도부터만 받는다. Alpha Vantage는 한 번에 전체를 받으므로 이 인자를 무시한다.
+    # 요청 한도가 있는 제공자는 latest_period_end(sec) -> date | None도 제공한다(service가 getattr로 확인).
 
 
 class PriceProvider(Protocol):

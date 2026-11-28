@@ -10,6 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 @dataclass(frozen=True)
 class Settings:
     dart_api_key: str | None
+    alphavantage_api_key: str | None
     sec_contact_email: str | None
     db_path: Path
 
@@ -30,6 +31,7 @@ def load_settings(env_file: Path) -> Settings:
 
     return Settings(
         dart_api_key=get("DART_API_KEY"),
+        alphavantage_api_key=get("ALPHAVANTAGE_API_KEY"),
         sec_contact_email=get("SEC_CONTACT_EMAIL"),
         db_path=REPO_ROOT / "data" / "stocks.db",
     )
