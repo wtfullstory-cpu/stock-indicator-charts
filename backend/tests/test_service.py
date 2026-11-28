@@ -426,3 +426,18 @@ def test_kr_provider_unaffected():
     n = len(fund.calls)
     svc.refresh(SS)  # only 5 days after the stored period_end
     assert fund.calls[n:] == [("raw", 2022), ("shares", 2022)]
+
+
+def test_metered_probe_date_that_never_gets_stored_does_not_refetch_daily():
+    fund = MeteredFund(probe=date(2023, 4, 1))  # raw_periods() never returns a period ending then
+    svc, store, prices = metered(fund, datetime(2022, 12, 31, tzinfo=timezone.utc))
+    svc._now = lambda: datetime(2023, 5, 1, tzinfo=timezone.utc)
+    svc.refresh(AAPL)
+    assert fund.probes == 1 and len(fund.calls) == 4  # first load (2) + fetch (2)
+    svc._now = lambda: datetime(2023, 5, 2, 1, tzinfo=timezone.utc)
+    svc.refresh(AAPL)
+    assert fund.probes == 2 and len(fund.calls) == 4
+    assert svc.status(AAPL).error is None and svc.status(AAPL).updated_at == svc._now()
+    fund.probe = date(2023, 7, 1)  # a later date fetches again
+    svc.refresh(AAPL)
+    assert len(fund.calls) == 6

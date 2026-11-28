@@ -125,7 +125,9 @@ def test_ibm_2025_periods():
     assert by[(2025, "Q1")].revenue == 14_541_000_000 and by[(2025, "Q1")].net_income == 1_055_000_000
     fy = by[(2025, "FY")]
     assert fy.period_end == date(2025, 12, 31) and fy.revenue == 67_536_000_000 and fy.net_income == 10_593_000_000
-    assert fy.total_liabilities == by[(2025, "FY")].total_liabilities is not None
+    q4 = [r for r in load("av_ibm_balance.json")["quarterlyReports"] if r["fiscalDateEnding"] == "2025-12-31"][0]
+    assert fy.total_liabilities == float(q4["totalLiabilities"])
+    assert fy.equity == fy.total_equity == float(q4["totalShareholderEquity"])
     assert fy.equity == fy.total_equity is not None
 
 
@@ -376,3 +378,46 @@ def test_error_message_has_no_key():
             prov.latest_period_end(IBM)
         assert KEY not in str(e.value) and "alphavantage.co/query" not in str(e.value)
         assert KEY not in repr(e.value.__cause__) and KEY not in repr(e.value.__context__)
+
+
+def test_listing_is_cached_for_ten_minutes():
+    clock = Clock()
+    prov, server = make(Server({"LISTING_STATUS": (FIX / "av_listing_sample.csv").read_text()}), clock=clock)
+    first = prov.list_securities()
+    assert prov.list_securities() == first and len(server.requests) == 1
+    clock.t += 601
+    prov.list_securities()
+    assert len(server.requests) == 2
+
+
+def test_unknown_symbol_costs_one_request_for_periods_and_shares():
+    prov, server = make(Server({"INCOME_STATEMENT": {}, "BALANCE_SHEET": {}, "EARNINGS": {}}))
+    assert prov.raw_periods(IBM) == [] and prov.share_counts(IBM) == []
+    assert server.functions == ["INCOME_STATEMENT"]
+
+
+def test_pacing_sleeps_only_the_remaining_interval():
+    clock = Clock()
+    sleeps = []
+    prov, _ = make(clock=clock, sleeps=sleeps)
+    prov.latest_period_end(IBM)
+    clock.t += 0.5
+    prov.raw_periods(IBM)  # INCOME 0.5 s after the first request: sleeps the remaining 0.7 s
+    assert sleeps[0] == pytest.approx(0.7)
+    sleeps.clear()
+    clock.t += 3600
+    prov2, _ = make(clock=clock, sleeps=sleeps)
+    prov2.latest_period_end(IBM)
+    clock.t += 3600
+    prov2.raw_periods(IBM)
+    assert sleeps == [pytest.approx(1.2)]  # INCOME hours later: no sleep; BALANCE right after it: full wait
+
+
+@pytest.mark.parametrize("bad", ["NaN", "inf", "-Infinity"])
+def test_non_finite_numbers_become_none(bad):
+    server = synth({"2023-03-31": (1, 1, 1)}, {"2023-03-31": (5, 6, 7)})
+    server.bodies["INCOME_STATEMENT"]["quarterlyReports"][0]["totalRevenue"] = bad
+    server.bodies["BALANCE_SHEET"]["quarterlyReports"][0]["commonStockSharesOutstanding"] = bad
+    prov, _ = make(server)
+    assert prov.raw_periods(IBM)[0].revenue is None
+    assert prov.share_counts(IBM) == []

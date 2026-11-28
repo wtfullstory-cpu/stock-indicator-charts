@@ -56,6 +56,8 @@ class StockService:
         self._locks: dict[tuple[str, str], threading.Lock] = {}
         self._running: set[tuple[str, str]] = set()
         self._attempts: dict[tuple[str, str], datetime] = {}  # last fetch attempt (memory only)
+        # probe date that last triggered a fundamentals fetch (memory only)
+        self._probed: dict[tuple[str, str], date] = {}
 
     # --- search ---
     def _load_list(self, market: Market) -> str | None:
@@ -131,23 +133,29 @@ class StockService:
             with self._guard:
                 self._running.discard(key)
 
-    def _fundamentals_current(self, sec: Security, provider: FundamentalsProvider) -> bool:
+    def _fundamentals_current(
+        self, sec: Security, provider: FundamentalsProvider
+    ) -> tuple[bool, date | None]:
         """True when a metered provider (one with `latest_period_end`) has nothing new to fetch.
 
         Saves its request quota: no fundamentals request within _PROBE_AFTER of the latest stored
-        period_end; after that one cheap probe decides whether a new quarter exists.
+        period_end; after that one cheap probe decides whether a new quarter exists. A probe date
+        that already triggered a fetch (and still is not stored, e.g. an unemitted Q4) does not
+        trigger another. Returns (skip, probe date to remember after a successful fetch).
         """
         probe = getattr(provider, "latest_period_end", None)
         if probe is None:
-            return False
+            return False, None
         stored = self._store.load_raw_periods(sec)
         if not stored:
-            return False
+            return False, None
         latest = max(p.period_end for p in stored)
         if self._now().date() - latest < _PROBE_AFTER:
-            return True
+            return True, None
         newest = probe(sec)
-        return newest is None or newest <= latest
+        if newest is None or newest <= latest or self._probed.get((sec.market, sec.code)) == newest:
+            return True, None
+        return False, newest
 
     def _fetch(self, sec: Security) -> None:
         store = self._store
@@ -159,7 +167,8 @@ class StockService:
             store.save_prices(sec, bars, replace=full)
 
             provider = self._fundamentals[sec.market]
-            if self._fundamentals_current(sec, provider):
+            skip, probed = self._fundamentals_current(sec, provider)
+            if skip:
                 store.set_fetch_ok(sec, self._now())
                 return
 
@@ -171,6 +180,8 @@ class StockService:
                 share_since = max(share_years) if share_years else None
             store.save_raw_periods(sec, provider.raw_periods(sec, period_since))
             store.save_shares(sec, provider.share_counts(sec, share_since))
+            if probed is not None:
+                self._probed[(sec.market, sec.code)] = probed
         except Exception as exc:  # noqa: BLE001 - recorded, never propagated
             store.set_fetch_error(sec, _message(exc))
             return

@@ -2,6 +2,7 @@ import csv
 import io
 import json
 import logging
+import math
 import threading
 import time
 from datetime import date, timedelta
@@ -30,9 +31,10 @@ _FLOW = ("revenue", "operating_income", "net_income")
 def _num(value) -> float | None:
     """'123' -> 123.0; 'None', '' and non-numbers -> None."""
     try:
-        return float(str(value).strip())
+        number = float(str(value).strip())
     except ValueError:
         return None
+    return number if math.isfinite(number) else None
 
 
 def _day(value) -> date | None:
@@ -59,9 +61,9 @@ class AlphaVantageProvider:
         self._client = client or httpx.Client(timeout=TIMEOUT)
         self._sleep = sleep
         self._now = now
-        self._called = False
+        self._last_request: float | None = None
         self._limited_until: float | None = None
-        self._cache: dict[tuple[str, str], tuple[float, dict]] = {}
+        self._cache: dict[tuple[str, str], tuple[float, dict | str]] = {}
         # one lock serialises pacing, requests and cache access
         self._lock = threading.Lock()
         # httpx logs full request URLs (including apikey) at INFO level.
@@ -81,9 +83,11 @@ class AlphaVantageProvider:
             if self._now() < self._limited_until:
                 raise ProviderError(_MSG_LIMIT)
             self._limited_until = None
-        if self._called:
-            self._sleep(MIN_INTERVAL)
-        self._called = True
+        if self._last_request is not None:
+            wait = MIN_INTERVAL - (self._now() - self._last_request)
+            if wait > 0:
+                self._sleep(wait)  # only the remainder of the minimum interval
+        self._last_request = self._now()
         params = {"function": function, "apikey": key}
         if symbol is not None:
             params["symbol"] = symbol
@@ -104,12 +108,17 @@ class AlphaVantageProvider:
             raise ProviderError(_MSG_LIMIT)
         raise ProviderError(_MSG_KEY)
 
+    def _cached(self, function: str, symbol: str):
+        """Called with the lock held; None when absent or older than CACHE_TTL."""
+        hit = self._cache.get((function, symbol))
+        return hit[1] if hit is not None and self._now() - hit[0] < CACHE_TTL else None
+
     def _json(self, function: str, symbol: str) -> dict:
         with self._lock:
             self._require_key()
-            hit = self._cache.get((function, symbol))
-            if hit is not None and self._now() - hit[0] < CACHE_TTL:
-                return hit[1]
+            cached = self._cached(function, symbol)
+            if cached is not None:
+                return cached
             try:
                 body = self._request(function, symbol).json()
             except ValueError:
@@ -130,7 +139,12 @@ class AlphaVantageProvider:
     def list_securities(self) -> list[Security]:
         with self._lock:
             self._require_key()
-            text = self._request("LISTING_STATUS", None).text
+            text = self._cached("LISTING_STATUS", "")
+            if text is None:
+                text = self._request("LISTING_STATUS", None).text
+                fresh = True
+            else:
+                fresh = False
             if text.lstrip().startswith("{"):
                 try:
                     body = json.loads(text)
@@ -142,6 +156,9 @@ class AlphaVantageProvider:
         reader = csv.DictReader(io.StringIO(text))
         if not reader.fieldnames or "symbol" not in reader.fieldnames:
             raise ProviderError(_MSG_FAIL)
+        if fresh:
+            with self._lock:
+                self._cache[("LISTING_STATUS", "")] = (self._now(), text)
         out = []
         for row in reader:
             symbol = (row.get("symbol") or "").strip()
@@ -241,6 +258,10 @@ class AlphaVantageProvider:
 
     def share_counts(self, sec: Security, since_year: int | None = None) -> list[ShareCount]:
         self._require_key()
+        with self._lock:
+            income = self._cached("INCOME_STATEMENT", sec.provider_id)
+        if income is not None and "quarterlyReports" not in income:
+            return []  # unknown symbol: nothing to ask BALANCE_SHEET for
         body = self._json("BALANCE_SHEET", sec.provider_id)
         out = []
         for r in self._quarterly(body, "quarterlyReports"):
