@@ -43,7 +43,8 @@ const PERIODS: { id: Period; label: string }[] = [
 
 const LOADING = "데이터를 받아오는 중입니다. 처음 여는 종목은 수십 초 걸릴 수 있습니다.";
 const BAD_RANGE = "시작일이 종료일보다 늦습니다";
-const UNAVAILABLE = "이 종목은 계산할 수 없는 지표입니다";
+const EMPTY_RANGE = "이 기간에는 표시할 데이터가 없습니다";
+const UNAVAILABLE ="이 종목은 계산할 수 없는 지표입니다";
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
@@ -192,6 +193,12 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
     );
   }, [info, data, selected]);
 
+  // Nothing to draw: no dates in the range, or no value for any selected indicator.
+  const emptyRange =
+    data !== null &&
+    selected.length > 0 &&
+    !selected.some((i) => (data.series[i.id] ?? []).some((v) => v !== null && v !== undefined));
+
   const shownStart = custom
     ? (panel.start ?? "")
     : (periodStart(panel.period, new Date()) ?? data?.dates[0] ?? "");
@@ -276,6 +283,8 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
         </button>
       </div>
     );
+  } else if (emptyRange) {
+    body = <div>{EMPTY_RANGE}</div>;
   } else if (model) {
     body = <EChart option={model.option} />;
   } else {

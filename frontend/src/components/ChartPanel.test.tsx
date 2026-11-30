@@ -254,3 +254,17 @@ test("date inputs bound the year range", async () => {
     expect(el.max).toBe("9999-12-31");
   }
 });
+
+test("range with no dates shows a message instead of an empty chart", async () => {
+  setup();
+  mocked.getSeries.mockResolvedValue({ dates: [], series: { per: [] } });
+  expect(await screen.findByText("이 기간에는 표시할 데이터가 없습니다")).toBeInTheDocument();
+  expect(screen.queryByTestId("echart")).not.toBeInTheDocument();
+});
+
+test("range where every selected value is empty shows the message", async () => {
+  setup();
+  mocked.getSeries.mockResolvedValue({ dates: ["2010-01-04", "2010-01-05"], series: { per: [null, null] } });
+  expect(await screen.findByText("이 기간에는 표시할 데이터가 없습니다")).toBeInTheDocument();
+  expect(screen.queryByTestId("echart")).not.toBeInTheDocument();
+});
