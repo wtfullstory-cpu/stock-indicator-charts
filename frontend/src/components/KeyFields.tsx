@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { saveKeys } from "../api";
 import type { KeyName, KeyStatus } from "../api";
+
+type SaveKeys = (keys: Partial<Record<KeyName, string | null>>) => Promise<void>;
 
 const KEYS: { name: KeyName; label: string; help: string }[] = [
   { name: "dart", label: "DART 키 (한국 종목)", help: "https://opendart.fss.or.kr/" },
@@ -8,9 +9,9 @@ const KEYS: { name: KeyName; label: string; help: string }[] = [
 ];
 
 function KeyRow({
-  name, label, help, isSet, onStatus,
+  name, label, help, isSet, save,
 }: {
-  name: KeyName; label: string; help: string; isSet: boolean | null; onStatus: (s: KeyStatus) => void;
+  name: KeyName; label: string; help: string; isSet: boolean | null; save: SaveKeys;
 }) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -21,9 +22,8 @@ function KeyRow({
     setBusy(true);
     setError(null);
     try {
-      const status = await saveKeys(keys);
+      await save(keys);
       if (clear) setValue("");
-      onStatus(status);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -49,7 +49,7 @@ function KeyRow({
           value={value}
           onChange={(e) => setValue(e.target.value)}
         />
-        <button type="button" disabled={busy || value.trim() === ""} onClick={() => run({ [name]: value }, true)}>저장</button>
+        <button type="button" disabled={busy || value.trim() === ""} onClick={() => run({ [name]: value.trim() }, true)}>저장</button>
         {isSet && (
           <button type="button" disabled={busy} onClick={() => run({ [name]: null }, false)}>삭제</button>
         )}
@@ -59,11 +59,11 @@ function KeyRow({
   );
 }
 
-export default function KeyFields({ status, onStatus }: { status: KeyStatus | null; onStatus: (s: KeyStatus) => void }) {
+export default function KeyFields({ status, save }: { status: KeyStatus | null; save: SaveKeys }) {
   return (
     <div className="key-fields">
       {KEYS.map((k) => (
-        <KeyRow key={k.name} {...k} isSet={status ? status.keys[k.name].set : null} onStatus={onStatus} />
+        <KeyRow key={k.name} {...k} isSet={status ? status.keys[k.name].set : null} save={save} />
       ))}
     </div>
   );

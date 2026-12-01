@@ -1,24 +1,20 @@
-import { useEffect, useRef } from "react";
-import type { KeyStatus } from "../api";
+import { useEffect } from "react";
+import type { KeyStatusApi } from "../useKeyStatus";
+import { useDialog } from "../useDialog";
 import KeyFields from "./KeyFields";
 import "./SettingsDialog.css";
 
 export const DISCLAIMER = "투자 권유가 아닙니다. 데이터는 각자 발급받은 키로 출처에서 직접 받으며 정확성을 보장하지 않습니다.";
 
-export default function Welcome({
-  status, onStatus, onClose,
-}: { status: KeyStatus | null; onStatus: (s: KeyStatus) => void; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
+export default function Welcome({ keyStatus, onClose }: { keyStatus: KeyStatusApi; onClose: () => void }) {
+  const { status, error, load, save } = keyStatus;
+  const ref = useDialog(onClose);
   const anySet = !!status && (status.keys.dart.set || status.keys.alphavantage.set);
 
   useEffect(() => {
-    ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    if (!status) void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="dialog__backdrop">
@@ -29,7 +25,8 @@ export default function Welcome({
           한국 종목은 DART, 미국 종목은 Alpha Vantage에서 데이터를 받아 오므로 각각의 키가 필요합니다.
           둘 다 무료이며, Alpha Vantage는 하루 25회까지 요청할 수 있습니다.
         </p>
-        <KeyFields status={status} onStatus={onStatus} />
+        {error && !status && <p className="dialog__error" role="alert">{error}</p>}
+        <KeyFields status={status} save={save} />
         <p className="dialog__text dialog__disclaimer">{DISCLAIMER}</p>
         <div className="dialog__actions">
           <button type="button" onClick={onClose}>나중에</button>

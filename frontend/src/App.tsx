@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { getSettings } from "./api";
-import type { KeyStatus } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useKeyStatus } from "./useKeyStatus";
 import SettingsDialog from "./components/SettingsDialog";
 import Welcome, { DISCLAIMER } from "./components/Welcome";
 import ChartPanel from "./components/ChartPanel";
@@ -19,47 +18,58 @@ function welcomeDone(): boolean {
   }
 }
 
+function markWelcomeDone() {
+  try {
+    localStorage.setItem(WELCOME_KEY, "done");
+  } catch {
+    // ignore storage failures
+  }
+}
+
 export default function App() {
   const [panels, setPanels] = useState<PanelState[]>(loadPanels);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
-  const [status, setStatus] = useState<KeyStatus | null>(null);
+  const keyStatus = useKeyStatus();
+  const settingsBtn = useRef<HTMLButtonElement>(null);
+  const { load } = keyStatus;
 
   useEffect(() => {
     let alive = true;
-    getSettings().then(
-      (s) => {
-        if (!alive) return;
-        setStatus(s);
-        if (!welcomeDone() && !s.keys.dart.set && !s.keys.alphavantage.set) setWelcomeOpen(true);
-      },
-      () => {},
-    );
+    void load().then((s) => {
+      if (!alive || !s) return;
+      if (s.keys.dart.set || s.keys.alphavantage.set) {
+        markWelcomeDone();
+      } else if (!welcomeDone()) {
+        setSettingsOpen(false);
+        setWelcomeOpen(true);
+      }
+    });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [load]);
 
   const closeWelcome = useCallback(() => {
-    try {
-      localStorage.setItem(WELCOME_KEY, "done");
-    } catch {
-      // ignore storage failures
-    }
+    markWelcomeDone();
     setWelcomeOpen(false);
   }, []);
-  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+    settingsBtn.current?.focus();
+  }, []);
 
   useEffect(() => {
     savePanels(panels);
   }, [panels]);
 
   return (
-    <div className="app">
+    <>
+    <div className="app" inert={welcomeOpen}>
       <header className="app__header">
         <h1 className="app__title">주식 지표 차트</h1>
         <SearchBox onSelect={(sec) => setPanels((ps) => [...ps, newPanel(sec)])} />
-        <button type="button" className="app__settings" onClick={() => setSettingsOpen(true)}>설정</button>
+        <button type="button" className="app__settings" ref={settingsBtn} onClick={() => setSettingsOpen(true)}>설정</button>
       </header>
       <main className="app__main">
         {panels.length === 0 ? (
@@ -80,6 +90,7 @@ export default function App() {
       <footer className="app__footer">{DISCLAIMER}</footer>
       {settingsOpen && (
         <SettingsDialog
+          keyStatus={keyStatus}
           onClose={closeSettings}
           onShowWelcome={() => {
             setSettingsOpen(false);
@@ -87,7 +98,8 @@ export default function App() {
           }}
         />
       )}
-      {welcomeOpen && <Welcome status={status} onStatus={setStatus} onClose={closeWelcome} />}
     </div>
+    {welcomeOpen && <Welcome keyStatus={keyStatus} onClose={closeWelcome} />}
+    </>
   );
 }

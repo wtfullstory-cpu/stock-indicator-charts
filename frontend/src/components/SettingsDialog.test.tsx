@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import SettingsDialog from "./SettingsDialog";
+import { useKeyStatus } from "../useKeyStatus";
 import * as api from "../api";
 
 vi.mock("../api");
@@ -9,12 +10,23 @@ const mocked = vi.mocked(api);
 
 const status = (dart: boolean, av = false): api.KeyStatus => ({ keys: { dart: { set: dart }, alphavantage: { set: av } } });
 
+function Harness({ onClose, onShowWelcome }: { onClose: () => void; onShowWelcome: () => void }) {
+  const keyStatus = useKeyStatus();
+  return <SettingsDialog keyStatus={keyStatus} onClose={onClose} onShowWelcome={onShowWelcome} />;
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
 function setup(s = status(false), packaged = false) {
   mocked.getSettings.mockResolvedValue(s);
   mocked.getAppInfo.mockResolvedValue({ app: "stock-indicator-charts", version: "0.1.0", packaged });
   const onClose = vi.fn();
   const onShowWelcome = vi.fn();
-  render(<SettingsDialog onClose={onClose} onShowWelcome={onShowWelcome} />);
+  render(<Harness onClose={onClose} onShowWelcome={onShowWelcome} />);
   return { onClose, onShowWelcome };
 }
 
@@ -100,6 +112,67 @@ test("close button, Escape and welcome button", async () => {
 test("load failure shows error text", async () => {
   mocked.getSettings.mockRejectedValue(new Error("서버에 연결하지 못했습니다."));
   mocked.getAppInfo.mockRejectedValue(new Error("서버에 연결하지 못했습니다."));
-  render(<SettingsDialog onClose={() => {}} onShowWelcome={() => {}} />);
+  render(<Harness onClose={() => {}} onShowWelcome={() => {}} />);
   expect((await screen.findAllByText("서버에 연결하지 못했습니다.")).length).toBeGreaterThan(0);
+});
+
+test("key is trimmed before sending", async () => {
+  setup();
+  mocked.saveKeys.mockResolvedValue(status(true));
+  await screen.findByText("버전 0.1.0");
+  await userEvent.type(screen.getByLabelText("DART 키 (한국 종목)"), "  abc  ");
+  await userEvent.click(screen.getAllByRole("button", { name: "저장" })[0]);
+  expect(mocked.saveKeys).toHaveBeenCalledWith({ dart: "abc" });
+});
+
+test("a stale initial GET resolving after a save does not overwrite it", async () => {
+  const get = deferred<api.KeyStatus>();
+  mocked.getSettings.mockReturnValue(get.promise);
+  mocked.getAppInfo.mockResolvedValue({ app: "x", version: "0.1.0", packaged: false });
+  mocked.saveKeys.mockResolvedValue(status(true));
+  render(<Harness onClose={() => {}} onShowWelcome={() => {}} />);
+  await userEvent.type(screen.getByLabelText("DART 키 (한국 종목)"), "abc");
+  await userEvent.click(screen.getAllByRole("button", { name: "저장" })[0]);
+  await screen.findByText("저장됨");
+  await act(async () => get.resolve(status(false)));
+  expect(screen.getByText("저장됨")).toBeInTheDocument();
+});
+
+test("two racing saves: the older response is ignored", async () => {
+  setup();
+  const a = deferred<api.KeyStatus>();
+  const b = deferred<api.KeyStatus>();
+  mocked.saveKeys.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
+  await screen.findByText("버전 0.1.0");
+  await userEvent.type(screen.getByLabelText("DART 키 (한국 종목)"), "abc");
+  await userEvent.type(screen.getByLabelText("Alpha Vantage 키 (미국 종목)"), "xyz");
+  await userEvent.click(screen.getAllByRole("button", { name: "저장" })[0]);
+  await userEvent.click(screen.getAllByRole("button", { name: "저장" })[1]);
+  await act(async () => b.resolve(status(true, true)));
+  await act(async () => a.resolve(status(true, false)));
+  expect(screen.getAllByText("저장됨")).toHaveLength(2);
+});
+
+test("typing keeps focus in the input even with an inline onClose and late re-render", async () => {
+  const get = deferred<api.KeyStatus>();
+  mocked.getSettings.mockReturnValue(get.promise);
+  mocked.getAppInfo.mockResolvedValue({ app: "x", version: "0.1.0", packaged: false });
+  render(<Harness onClose={() => {}} onShowWelcome={() => {}} />);
+  const input = screen.getByLabelText("DART 키 (한국 종목)");
+  await userEvent.type(input, "ab");
+  await act(async () => get.resolve(status(false)));
+  await userEvent.type(input, "c");
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue("abc");
+});
+
+test("shutdown button is disabled while in flight; closed message is a status", async () => {
+  setup(status(false), true);
+  const d = deferred<void>();
+  mocked.shutdownApp.mockReturnValue(d.promise);
+  const btn = await screen.findByRole("button", { name: "프로그램 종료" });
+  await userEvent.click(btn);
+  expect(btn).toBeDisabled();
+  await act(async () => d.resolve());
+  expect(await screen.findByRole("status")).toHaveTextContent("프로그램을 종료했습니다. 이 창을 닫아 주세요.");
 });
