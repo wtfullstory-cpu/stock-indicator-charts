@@ -21,6 +21,8 @@ interface Props {
   panel: PanelState;
   onChange: (p: PanelState) => void;
   onClose: () => void;
+  /** Changes when an API key is saved or deleted; reloads the security info. */
+  revision?: number;
 }
 
 interface Info {
@@ -61,7 +63,7 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-export default function ChartPanel({ panel, onChange, onClose }: Props) {
+export default function ChartPanel({ panel, onChange, onClose, revision = 0 }: Props) {
   const [info, setInfo] = useState<Info | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
@@ -102,7 +104,7 @@ export default function ChartPanel({ panel, onChange, onClose }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [market, code, infoKey]);
+  }, [market, code, infoKey, revision]);
 
   // Effective indicators: drop unavailable ones. When none of the selection is
   // available, display per / price for now without overwriting the saved selection.

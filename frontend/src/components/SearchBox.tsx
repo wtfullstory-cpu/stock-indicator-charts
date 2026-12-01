@@ -6,11 +6,13 @@ import "./SearchBox.css";
 
 interface Props {
   onSelect: (sec: SecurityRef) => void;
+  /** Changes when an API key is saved or deleted; re-runs the current search. */
+  revision?: number;
 }
 
 const DEBOUNCE_MS = 250;
 
-export default function SearchBox({ onSelect }: Props) {
+export default function SearchBox({ onSelect, revision = 0 }: Props) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SecurityRef[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export default function SearchBox({ onSelect }: Props) {
       );
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, revision]);
 
   const reset = () => {
     setQuery("");

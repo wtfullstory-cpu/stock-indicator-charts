@@ -68,7 +68,7 @@ export default function App() {
     <div className="app" inert={welcomeOpen}>
       <header className="app__header">
         <h1 className="app__title">주식 지표 차트</h1>
-        <SearchBox onSelect={(sec) => setPanels((ps) => [...ps, newPanel(sec)])} />
+        <SearchBox revision={keyStatus.revision} onSelect={(sec) => setPanels((ps) => [...ps, newPanel(sec)])} />
         <button type="button" className="app__settings" ref={settingsBtn} onClick={() => setSettingsOpen(true)}>설정</button>
       </header>
       <main className="app__main">
@@ -80,6 +80,7 @@ export default function App() {
               <ChartPanel
                 key={panel.id}
                 panel={panel}
+                revision={keyStatus.revision}
                 onChange={(p) => setPanels((ps) => ps.map((x) => (x.id === p.id ? p : x)))}
                 onClose={() => setPanels((ps) => ps.filter((x) => x.id !== panel.id))}
               />

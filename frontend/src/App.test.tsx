@@ -7,16 +7,16 @@ import type { SecurityRef } from "./api";
 
 vi.mock("./api");
 vi.mock("./components/ChartPanel", () => ({
-  default: ({ panel, onClose }: { panel: { id: string; name: string }; onClose: () => void }) => (
-    <div data-testid="panel">
+  default: ({ panel, onClose, revision }: { panel: { id: string; name: string }; onClose: () => void; revision?: number }) => (
+    <div data-testid="panel" data-revision={revision}>
       {panel.name}
       <button onClick={onClose}>닫기 {panel.id}</button>
     </div>
   ),
 }));
 vi.mock("./components/SearchBox", () => ({
-  default: ({ onSelect }: { onSelect: (s: SecurityRef) => void }) => (
-    <button onClick={() => onSelect({ market: "KR", code: "005930", name: "삼성전자", currency: "KRW" })}>선택</button>
+  default: ({ onSelect, revision }: { onSelect: (s: SecurityRef) => void; revision?: number }) => (
+    <button data-revision={revision} onClick={() => onSelect({ market: "KR", code: "005930", name: "삼성전자", currency: "KRW" })}>선택</button>
   ),
 }));
 
@@ -134,4 +134,20 @@ test("Escape closes Settings and focus returns to the settings button", async ()
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(btn).toHaveFocus();
+});
+
+test("saving a key bumps the revision passed to the search box and panels", async () => {
+  localStorage.setItem("welcome:v1", "done");
+  vi.mocked(api.saveKeys).mockResolvedValue(status(true));
+  render(<App />);
+  await act(apiDone);
+  fireEvent.click(screen.getByText("선택"));
+  expect(screen.getByText("선택")).toHaveAttribute("data-revision", "0");
+  expect(screen.getByTestId("panel")).toHaveAttribute("data-revision", "0");
+  fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await userEvent.type(await screen.findByLabelText("DART 키 (한국 종목)"), "abc");
+  await userEvent.click(screen.getAllByRole("button", { name: "저장" })[0]);
+  await screen.findByText("저장됨");
+  expect(screen.getByText("선택")).toHaveAttribute("data-revision", "1");
+  expect(screen.getByTestId("panel")).toHaveAttribute("data-revision", "1");
 });

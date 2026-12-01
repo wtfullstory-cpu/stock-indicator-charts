@@ -114,3 +114,24 @@ test("enter with no results does nothing", async () => {
   fireEvent.keyDown(input(), { key: "Enter" });
   expect(onSelect).not.toHaveBeenCalled();
 });
+
+test("re-runs the current query when the key revision changes", async () => {
+  mocked.searchSecurities.mockResolvedValueOnce({ results: [], notice: "DART 키를 넣어 주세요" });
+  const { rerender } = render(<SearchBox onSelect={() => {}} revision={0} />);
+  await type("삼성전자");
+  expect(screen.getByText("DART 키를 넣어 주세요")).toBeInTheDocument();
+  mocked.searchSecurities.mockResolvedValueOnce({ results: [samsung], notice: null });
+  rerender(<SearchBox onSelect={() => {}} revision={1} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  expect(mocked.searchSecurities).toHaveBeenCalledTimes(2);
+  expect(mocked.searchSecurities).toHaveBeenLastCalledWith("삼성전자");
+  expect(screen.getByRole("option", { name: "삼성전자 005930 · KR" })).toBeInTheDocument();
+  expect(screen.queryByText("DART 키를 넣어 주세요")).not.toBeInTheDocument();
+});
+
+test("a revision change with an empty query does not search", async () => {
+  const { rerender } = render(<SearchBox onSelect={() => {}} revision={0} />);
+  rerender(<SearchBox onSelect={() => {}} revision={1} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(mocked.searchSecurities).not.toHaveBeenCalled();
+});

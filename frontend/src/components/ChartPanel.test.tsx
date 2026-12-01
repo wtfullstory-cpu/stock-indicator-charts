@@ -268,3 +268,17 @@ test("range where every selected value is empty shows the message", async () => 
   expect(await screen.findByText("이 기간에는 표시할 데이터가 없습니다")).toBeInTheDocument();
   expect(screen.queryByTestId("echart")).not.toBeInTheDocument();
 });
+
+test("reloads security info when the key revision changes", async () => {
+  mocked.getSecurity.mockResolvedValueOnce({
+    security, indicators, status: { loaded: false, refreshing: false, updated_at: null, error: "DART 키를 넣어 주세요" },
+  });
+  const { rerender } = render(<ChartPanel panel={panel} revision={0} onChange={() => {}} onClose={() => {}} />);
+  expect(await screen.findByText("DART 키를 넣어 주세요 · 저장된 데이터 없음")).toBeInTheDocument();
+  expect(screen.queryByTestId("echart")).not.toBeInTheDocument();
+  mocked.getSecurity.mockResolvedValue({ security, indicators, status: okStatus });
+  mocked.getSeries.mockResolvedValue({ dates: ["2024-01-01"], series: { per: [10], price: [100] } });
+  rerender(<ChartPanel panel={panel} revision={1} onChange={() => {}} onClose={() => {}} />);
+  expect(await screen.findByTestId("echart")).toBeInTheDocument();
+  expect(mocked.getSecurity).toHaveBeenCalledTimes(2);
+});
