@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.keys import MemoryKeyStore
+from app.keys import KeyStoreError, MemoryKeyStore
 from app.main import create_app
 from test_service import make
 
@@ -97,3 +97,45 @@ def test_app_info():
             "version": __version__,
             "packaged": packaged,
         }
+
+
+def test_malformed_bodies_get_generic_422_without_echo():
+    c, _, store, calls = setup()
+    bodies = [
+        {"keys": "LEAK-1"},
+        {"keys": ["LEAK-2"]},
+        {"keys": {}},
+        {"other": "LEAK-3"},
+        ["LEAK-4"],
+        "LEAK-5",
+    ]
+    for body in bodies:
+        r = c.put("/api/settings", json=body)
+        assert r.status_code == 422
+        assert r.json() == {"detail": "요청 형식이 올바르지 않습니다."}
+        assert "LEAK" not in r.text
+    r = c.put("/api/settings", content=b"LEAK-6 not json", headers={"content-type": "application/json"})
+    assert r.status_code == 422 and "LEAK" not in r.text
+    assert r.json() == {"detail": "요청 형식이 올바르지 않습니다."}
+    assert calls == []
+
+
+class FailsSecond(MemoryKeyStore):
+    def __init__(self):
+        super().__init__()
+        self.sets = 0
+
+    def set(self, name, value):
+        self.sets += 1
+        if self.sets == 2:
+            raise KeyStoreError(SAVE_FAIL)
+        super().set(name, value)
+
+
+def test_partial_failure_still_applies_what_was_saved():
+    store = FailsSecond()
+    c, _, _, calls = setup(store=store)
+    r = c.put("/api/settings", json={"keys": {"dart": "d1", "alphavantage": "a1"}})
+    assert r.status_code == 503
+    assert store.get("dart") == "d1" and store.get("alphavantage") is None
+    assert calls == [{"dart": "d1", "alphavantage": None}]

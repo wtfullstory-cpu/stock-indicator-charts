@@ -2,7 +2,8 @@ import math
 from datetime import date, datetime, timezone
 from typing import Callable
 
-from fastapi import APIRouter, Body, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from app import __version__
@@ -14,6 +15,7 @@ from app.service import Status, StockService
 
 _NOT_FOUND = "종목을 찾을 수 없습니다."
 _BLANK_KEY = "키 값이 비어 있습니다."
+_BAD_BODY = "요청 형식이 올바르지 않습니다."
 
 
 def _clean(value: float | None) -> float | None:
@@ -162,11 +164,37 @@ def build_settings_router(
     def read_settings():
         return keys_json()
 
+    def apply(changes: dict[str, str | None]) -> None:
+        store = get_store()
+        failure: KeyStoreError | None = None
+        wrote = False
+        try:
+            for name, value in changes.items():
+                if value is None:
+                    store.delete(name)
+                else:
+                    store.set(name, value)
+                wrote = True
+        except KeyStoreError as exc:
+            failure = exc
+        if wrote:
+            # keep running providers in line with what is stored, even after a partial failure
+            get_service().set_fundamentals(
+                make_fundamentals(resolve_keys(get_settings(), store))
+            )
+        if failure is not None:
+            raise HTTPException(503, str(failure))
+
     @router.put("/settings")
-    def write_settings(payload: dict = Body(...)):
-        keys = payload.get("keys")
-        if not isinstance(keys, dict):
-            raise HTTPException(422, _BLANK_KEY)
+    async def write_settings(request: Request):
+        # Parsed by hand: FastAPI's default 422 would echo the submitted input (key values).
+        try:
+            payload = await request.json()
+        except Exception:
+            raise HTTPException(422, _BAD_BODY) from None
+        keys = payload.get("keys") if isinstance(payload, dict) else None
+        if not isinstance(keys, dict) or not keys:
+            raise HTTPException(422, _BAD_BODY)
         changes: dict[str, str | None] = {}
         for name, value in keys.items():
             if name not in KEY_NAMES:
@@ -177,19 +205,7 @@ def build_settings_router(
                 changes[name] = value.strip()
             else:
                 raise HTTPException(422, _BLANK_KEY)
-        store = get_store()
-        try:
-            for name, value in changes.items():
-                if value is None:
-                    store.delete(name)
-                else:
-                    store.set(name, value)
-        except KeyStoreError as exc:
-            raise HTTPException(503, str(exc))
-        if changes:
-            get_service().set_fundamentals(
-                make_fundamentals(resolve_keys(get_settings(), store))
-            )
+        await run_in_threadpool(apply, changes)
         return keys_json()
 
     return router

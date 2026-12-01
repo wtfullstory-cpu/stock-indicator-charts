@@ -1,5 +1,4 @@
 import threading
-from dataclasses import replace
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,16 +20,6 @@ def build_fundamentals(keys: dict[str, str | None]) -> dict[Market, Fundamentals
         "KR": DartProvider(keys.get("dart")),
         "US": AlphaVantageProvider(keys.get("alphavantage")),
     }
-
-
-def build_service(settings: Settings, make_fundamentals=build_fundamentals) -> StockService:
-    """Providers are built from the key fields of `settings` (already resolved by the caller)."""
-    keys = {"dart": settings.dart_api_key, "alphavantage": settings.alphavantage_api_key}
-    return StockService(
-        Store(settings.db_path),
-        make_fundamentals(keys),
-        YFinancePriceProvider(),
-    )
 
 
 def create_app(
@@ -63,14 +52,11 @@ def create_app(
             with lock:
                 if holder["service"] is None:
                     cfg = current_settings()
-                    keys = resolve_keys(cfg, get_store())
-                    resolved = replace(
-                        cfg, dart_api_key=keys["dart"], alphavantage_api_key=keys["alphavantage"]
+                    holder["service"] = StockService(
+                        Store(cfg.db_path),
+                        make_fundamentals(resolve_keys(cfg, get_store())),
+                        YFinancePriceProvider(),
                     )
-                    if make_fundamentals is build_fundamentals:
-                        holder["service"] = build_service(resolved)
-                    else:
-                        holder["service"] = build_service(resolved, make_fundamentals)
         return holder["service"]
 
     app = FastAPI(title="stock-indicator-charts")

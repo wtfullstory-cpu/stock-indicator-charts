@@ -63,6 +63,7 @@ class KeyringStore:
     def delete(self, name: str) -> None:
         try:
             import keyring
+            import keyring.errors
 
             try:
                 keyring.delete_password(self._service, name)

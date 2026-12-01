@@ -1,5 +1,6 @@
 import sys
 import tomllib
+import types
 from pathlib import Path
 
 import pytest
@@ -45,14 +46,29 @@ def test_resolve_prefers_stored_then_settings_then_none():
     assert resolve_keys(settings(), MemoryKeyStore()) == {"dart": None, "alphavantage": None}
 
 
-def test_keyring_store_failures(monkeypatch):
-    class Boom:
-        def __getattr__(self, name):
-            def f(*a, **k):
-                raise RuntimeError("no backend")
-            return f
+class FakeErrors:
+    class PasswordDeleteError(Exception):
+        pass
 
-    monkeypatch.setitem(sys.modules, "keyring", Boom())
+
+def fake_keyring(**funcs):
+    mod = types.ModuleType("keyring")
+    mod.errors = FakeErrors
+    for k, v in funcs.items():
+        setattr(mod, k, v)
+    return mod
+
+
+def boom(*a, **k):
+    raise RuntimeError("no backend")
+
+
+def test_keyring_store_failures(monkeypatch):
+    monkeypatch.setitem(
+        sys.modules,
+        "keyring",
+        fake_keyring(get_password=boom, set_password=boom, delete_password=boom),
+    )
     store = KeyringStore()
     assert store.get("dart") is None
     with pytest.raises(KeyStoreError) as e:
@@ -62,6 +78,14 @@ def test_keyring_store_failures(monkeypatch):
     with pytest.raises(KeyStoreError) as e:
         store.delete("dart")
     assert str(e.value) == SAVE_FAIL
+
+
+def test_keyring_delete_missing_key_is_not_an_error(monkeypatch):
+    def missing(*a, **k):
+        raise FakeErrors.PasswordDeleteError("not found")
+
+    monkeypatch.setitem(sys.modules, "keyring", fake_keyring(delete_password=missing))
+    KeyringStore().delete("dart")
 
 
 def test_keyring_store_uses_service_name(monkeypatch):

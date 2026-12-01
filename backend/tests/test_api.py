@@ -1,4 +1,5 @@
 import math
+from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -155,14 +156,23 @@ def test_cors_allows_only_dev_origin():
 
 def test_import_is_lazy_and_default_app_builds_service_on_first_request(monkeypatch):
     import app.main as main
+    from app.config import Settings
+    from app.keys import MemoryKeyStore
 
     calls = []
-    monkeypatch.setattr(main, "build_service", lambda settings: calls.append(1) or client_for()[1])
-    a = main.create_app()
+
+    def fake_fundamentals(keys):
+        calls.append(keys)
+        return {"KR": FakeFund(), "US": FakeFund(kind="US")}
+
+    cfg = Settings(None, None, None, Path(":memory:"))
+    a = main.create_app(
+        key_store=MemoryKeyStore(), settings=cfg, make_fundamentals=fake_fundamentals
+    )
     assert calls == []
     TestClient(a).get("/api/search")
     TestClient(a).get("/api/search")
-    assert calls == [1]
+    assert calls == [{"dart": None, "alphavantage": None}]
 
 
 def test_failed_refresh_is_not_rescheduled_on_every_detail_call():
