@@ -1,0 +1,92 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Python 3.12
+        run: uv python install 3.12
+
+      - name: Check tag matches app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: backend
+        run: |
+          version="$(uv run python -c 'import app; print(app.__version__)')"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$tag" != "$version" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match app version $version" >&2
+            exit 1
+          fi
+
+      - name: Backend tests
+        working-directory: backend
+        run: uv run pytest -q
+
+      - name: Frontend tests
+        working-directory: frontend
+        run: |
+          npm ci
+          npx vitest run
+
+      - name: Build app
+        working-directory: backend
+        run: uv run --group build python scripts/build_app.py
+
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        working-directory: backend
+        run: uv run python scripts/smoke_app.py build/dist/StockIndicatorCharts.app/Contents/MacOS/StockIndicatorCharts
+
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        working-directory: backend
+        run: uv run python scripts/smoke_app.py build/dist/StockIndicatorCharts/StockIndicatorCharts.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ runner.os }}
+          path: backend/build/StockIndicatorCharts-*.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes dist/*.zip
