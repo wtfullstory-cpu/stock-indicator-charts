@@ -30,3 +30,27 @@ def test_reports_env_db_and_secret(tmp_path):
 def test_short_secret_ignored(tmp_path):
     (tmp_path / "f").write_bytes(b"abc1234 abc")
     assert check_bundle.check(tmp_path, [b"abc1234"]) == []
+
+
+def test_unreadable_file_is_a_problem(tmp_path):
+    import os
+    import pytest
+
+    if os.name == "nt" or os.geteuid() == 0:
+        pytest.skip("cannot make a file unreadable")
+    f = tmp_path / "locked.bin"
+    f.write_bytes(b"data")
+    f.chmod(0)
+    try:
+        problems = check_bundle.check(tmp_path, [SECRET])
+    finally:
+        f.chmod(0o600)
+    assert any("locked.bin" in p for p in problems)
+
+
+def test_cli_missing_or_non_directory(tmp_path, capsys):
+    assert check_bundle.main(["x", str(tmp_path / "nope")]) == 1
+    f = tmp_path / "file"
+    f.write_text("x")
+    assert check_bundle.main(["x", str(f)]) == 1
+    assert "not a directory" in capsys.readouterr().out

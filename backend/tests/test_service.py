@@ -636,3 +636,14 @@ def test_backfill_marker_not_set_when_fundamentals_skipped():
     svc = StockService(store, {"KR": FakeFund(), "US": fund}, FakePrices(full=False), now=lambda: now)
     svc._fetch(AAPL)
     assert fund.calls == [] and store.cash_flow_checked(AAPL) is False
+
+
+def test_refresh_after_store_close_is_quiet(caplog):
+    import logging
+
+    store = Store(":memory:")
+    svc = StockService(store, {"KR": FakeFund()}, FakePrices())
+    store.close()
+    with caplog.at_level(logging.ERROR):
+        svc.refresh(SS)
+    assert not [r for r in caplog.records if r.exc_info]

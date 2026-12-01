@@ -1,14 +1,17 @@
 import logging
 import re
 import sys
+import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+
+from app.config import is_frozen
 
 QUIET_LOGGERS = ("httpx", "httpcore", "yfinance", "urllib3", "peewee")
 
 # API keys travel in request URLs; scrub anything that looks like one from every record,
 # including formatted tracebacks.
-_KEY_PARAM = re.compile(r"(?i)((?:api_?key|crtfc_key|token|key)=)[^&\s'\"]+")
+_KEY_PARAM = re.compile(r"(?i)((?:api_?key|crtfc_key|token|key)(?:=|%3d))[^&\s'\"]+")
 
 
 class _RedactingFormatter(logging.Formatter):
@@ -21,11 +24,18 @@ class _Stream:
 
     def __init__(self, logger: logging.Logger, level: int) -> None:
         self._logger, self._level = logger, level
+        self._busy = threading.local()
 
     def write(self, text: str) -> int:
-        text = text.rstrip()
-        if text:
-            self._logger.log(self._level, text)
+        if getattr(self._busy, "on", False):
+            return len(text)  # the logging handler itself is failing: drop, never recurse
+        self._busy.on = True
+        try:
+            text = text.rstrip()
+            if text:
+                self._logger.log(self._level, text)
+        finally:
+            self._busy.on = False
         return len(text)
 
     def flush(self) -> None:
@@ -45,6 +55,8 @@ def configure(log_file: Path) -> None:
     root.setLevel(logging.INFO)
     for name in QUIET_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
+    if is_frozen():
+        logging.raiseExceptions = False
     if sys.stdout is None:
         sys.stdout = _Stream(logging.getLogger("stdout"), logging.INFO)
     if sys.stderr is None:

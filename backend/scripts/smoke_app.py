@@ -1,5 +1,6 @@
 """Start a built app headlessly and exercise it. Usage: smoke_app.py <executable>"""
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -8,6 +9,8 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+_SECRET_ENV = {"DART_API_KEY", "ALPHAVANTAGE_API_KEY", "SEC_CONTACT_EMAIL"}
 
 
 def free_port() -> int:
@@ -35,10 +38,8 @@ def main(argv: list[str]) -> int:
         print(f"{'OK  ' if ok else 'FAIL'} {label}{(' - ' + detail) if detail else ''}", flush=True)
 
     with tempfile.TemporaryDirectory() as data:
-        env = {
-            "SIC_NO_BROWSER": "1", "SIC_PORT": str(port), "SIC_DATA_DIR": data,
-            "PATH": "/usr/bin:/bin", "HOME": data,
-        }
+        env = {k: v for k, v in os.environ.items() if k not in _SECRET_ENV}
+        env.update({"SIC_NO_BROWSER": "1", "SIC_PORT": str(port), "SIC_DATA_DIR": data})
         proc = subprocess.Popen([exe], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             deadline, ident = time.monotonic() + 60, None

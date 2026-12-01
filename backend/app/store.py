@@ -52,6 +52,23 @@ def _to_utc_text(at: datetime) -> str:
     return at.astimezone(timezone.utc).isoformat()
 
 
+class StoreClosed(Exception):
+    """The store was closed (app shutting down); callers drop their work quietly."""
+
+
+class _ClosedDB:
+    def _fail(self, *a, **k):
+        raise StoreClosed()
+
+    execute = executemany = executescript = commit = __enter__ = _fail
+
+    def __exit__(self, *a):
+        return False
+
+    def close(self) -> None:
+        pass
+
+
 class Store:
     def __init__(self, path: Path | str):
         if str(path) != ":memory:":
@@ -74,6 +91,7 @@ class Store:
     def close(self) -> None:
         with self._lock:
             self._db.close()
+            self._db = _ClosedDB()
 
     # --- securities ---
     def replace_securities(self, market: Market, items: list[Security]) -> None:

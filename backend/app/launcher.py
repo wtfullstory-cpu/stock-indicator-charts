@@ -20,22 +20,39 @@ IDENTITY = "stock-indicator-charts"
 log = logging.getLogger("app.launcher")
 
 
+HTTP_TIMEOUT = 1.0
+
+
 def probe(port: int) -> str:
     """'ours' if our app answers, 'other' if something else listens, 'free' if refused."""
+    try:
+        sock = socket.create_connection(("127.0.0.1", port), timeout=3)
+    except ConnectionRefusedError:
+        return "free"
+    except OSError:
+        return "other"
+    sock.close()
     url = f"http://127.0.0.1:{port}/api/app"
     try:
-        with urllib.request.urlopen(url, timeout=1) as resp:
+        with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT) as resp:
             data = json.loads(resp.read(65536))
-        return "ours" if isinstance(data, dict) and data.get("app") == IDENTITY else "other"
-    except urllib.error.HTTPError:
+    except (OSError, ValueError):  # includes URLError, HTTPError, timeouts
         return "other"
-    except (urllib.error.URLError, OSError) as e:
-        reason = getattr(e, "reason", e)
-        if isinstance(reason, ConnectionRefusedError) or isinstance(e, ConnectionRefusedError):
-            return "free"
-        return "other"
+    return "ours" if isinstance(data, dict) and data.get("app") == IDENTITY else "other"
+
+
+def parse_port(raw: str | None) -> int:
+    raw = (raw or "").strip()
+    if not raw:
+        return PORT
+    try:
+        port = int(raw)
+        if 1 <= port <= 65535:
+            return port
     except ValueError:
-        return "other"
+        pass
+    log.warning("ignoring invalid SIC_PORT; using %s", PORT)
+    return PORT
 
 
 def free_port() -> int:
@@ -71,46 +88,73 @@ def _open_when_ready(port: int) -> None:
     log.warning("server did not become ready within 30 s")
 
 
+def run_server(
+    make_app: Callable[[int], object], port: int, on_server: Callable[[object], None]
+) -> int | None:
+    """Run uvicorn on port; if binding fails retry once on a free port.
+
+    make_app(port) builds the app (its allowed hosts depend on the port). Returns the
+    port that was served, or None if the server could not start.
+    """
+    import uvicorn
+
+    for attempt in (1, 2):
+        server = uvicorn.Server(
+            uvicorn.Config(
+                make_app(port), host="127.0.0.1", port=port, access_log=False,
+                log_config=None, timeout_graceful_shutdown=5,
+            )
+        )
+        on_server(server)
+        log.info("starting on port %s", port)
+        try:
+            server.run()
+        except SystemExit:
+            pass
+        except Exception:
+            log.exception("server crashed")
+            return None
+        if server.started:
+            return port
+        if attempt == 1:
+            port = free_port()
+            log.warning("could not bind; retrying on port %s", port)
+    return None
+
+
 def main() -> None:
     configure(user_data_dir() / "app.log")
-    import uvicorn
 
     from app.guard import local_hosts
     from app.main import create_app
 
     no_browser = os.environ.get("SIC_NO_BROWSER") == "1"
-    preferred = int(os.environ.get("SIC_PORT") or PORT)
+    preferred = parse_port(os.environ.get("SIC_PORT"))
     port, running = choose_port(preferred, probe, free_port)
     if running:
         if not no_browser:
             webbrowser.open(f"http://127.0.0.1:{port}/")
         return
 
-    server_ref: dict[str, uvicorn.Server] = {}
+    servers: list = []
 
     def shutdown() -> None:
-        server_ref["server"].should_exit = True
+        servers[-1].should_exit = True
 
-    app = create_app(
-        allowed_hosts=local_hosts(port),
-        static_dir=web_dir(),
-        packaged=True,
-        shutdown=shutdown,
-    )
-    server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False, log_config=None)
-    )
-    server_ref["server"] = server
-    if not no_browser:
-        threading.Thread(target=_open_when_ready, args=(port,), daemon=True).start()
-    log.info("starting on port %s", port)
-    try:
-        server.run()
-    except Exception:
-        log.exception("server crashed")
-        raise
-    finally:
-        log.info("stopped")
+    def make_app(p: int):
+        return create_app(
+            allowed_hosts=local_hosts(p), static_dir=web_dir(), packaged=True, shutdown=shutdown
+        )
+
+    def on_server(server) -> None:
+        servers.append(server)
+        if not no_browser:
+            threading.Thread(target=_open_when_ready, args=(server.config.port,), daemon=True).start()
+
+    if run_server(make_app, port, on_server) is None:
+        log.error("server failed to start")
+        sys.exit(1)
+    log.info("stopped")
 
 
 if __name__ == "__main__":

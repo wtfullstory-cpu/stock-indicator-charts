@@ -7,7 +7,7 @@ from app.calc.indicators import INDICATORS, IndicatorMeta, available, compute
 from app.calc.quarters import to_quarters
 from app.models import Market, Security
 from app.providers.base import FundamentalsProvider, PriceProvider, ProviderError
-from app.store import Store
+from app.store import Store, StoreClosed
 
 UNKNOWN_ERROR = "데이터를 받는 중 알 수 없는 오류가 발생했습니다."
 _REFRESH_AFTER = timedelta(hours=24)
@@ -142,6 +142,8 @@ class StockService:
             self._attempts[key] = self._now()
         try:
             self._fetch(sec)
+        except StoreClosed:
+            pass  # shutting down: drop the work without noise
         finally:
             with self._guard:
                 self._running.discard(key)

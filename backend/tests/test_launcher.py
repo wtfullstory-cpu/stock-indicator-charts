@@ -76,3 +76,60 @@ def test_web_dir_frozen(monkeypatch):
     monkeypatch.setattr(launcher, "is_frozen", lambda: True)
     monkeypatch.setattr(launcher.sys, "_MEIPASS", "/x/y", raising=False)
     assert launcher.web_dir() == Path("/x/y") / "web"
+
+
+def test_probe_connects_but_never_answers_is_other(monkeypatch):
+    import time
+
+    monkeypatch.setattr(launcher, "HTTP_TIMEOUT", 0.5)
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(5)
+    try:
+        t = time.monotonic()
+        assert launcher.probe(srv.getsockname()[1]) == "other"
+        assert time.monotonic() - t < 5
+    finally:
+        srv.close()
+
+
+def test_parse_port(caplog):
+    assert launcher.parse_port(None) == launcher.PORT
+    assert launcher.parse_port("") == launcher.PORT
+    assert launcher.parse_port("50123") == 50123
+    for bad in ("abc", "0", "70000", "-5"):
+        assert launcher.parse_port(bad) == launcher.PORT
+
+
+def test_run_server_retries_on_free_port_when_port_taken():
+    from fastapi import FastAPI
+
+    holder = socket.socket()
+    holder.bind(("127.0.0.1", 0))
+    holder.listen(1)
+    taken = holder.getsockname()[1]
+    servers = []
+    try:
+        def on_server(s):
+            servers.append(s)
+            threading.Timer(1.0, lambda: setattr(s, "should_exit", True)).start()
+
+        port = launcher.run_server(lambda p: FastAPI(), taken, on_server=on_server)
+        assert port != taken
+        assert len(servers) == 2
+    finally:
+        holder.close()
+
+
+def test_run_server_gives_up_if_retry_also_fails(monkeypatch):
+    from fastapi import FastAPI
+
+    holder = socket.socket()
+    holder.bind(("127.0.0.1", 0))
+    holder.listen(1)
+    taken = holder.getsockname()[1]
+    monkeypatch.setattr(launcher, "free_port", lambda: taken)
+    try:
+        assert launcher.run_server(lambda p: FastAPI(), taken, on_server=lambda s: None) is None
+    finally:
+        holder.close()
