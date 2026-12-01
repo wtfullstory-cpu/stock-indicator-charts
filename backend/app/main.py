@@ -69,7 +69,8 @@ def create_app(
                     )
         return holder["service"]
 
-    app = FastAPI(title="stock-indicator-charts")
+    docs = {"docs_url": None, "redoc_url": None, "openapi_url": None} if packaged else {}
+    app = FastAPI(title="stock-indicator-charts", **docs)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173"],

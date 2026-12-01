@@ -101,3 +101,18 @@ def test_shutdown_called_at_most_once(tmp_path):
     for _ in range(3):
         assert c.post("/api/shutdown").json() == {"ok": True}
     assert calls == [1]
+
+
+def _docs_statuses(packaged):
+    svc, *_ = make()
+    app = create_app(
+        svc, key_store=MemoryKeyStore(), settings=Settings(None, None, None, Path("x.db")),
+        packaged=packaged,
+    )
+    c = TestClient(app)
+    return [c.get(p).status_code for p in ("/docs", "/redoc", "/openapi.json")]
+
+
+def test_api_docs_off_when_packaged_on_in_dev():
+    assert _docs_statuses(True) == [404, 404, 404]
+    assert _docs_statuses(False) == [200, 200, 200]

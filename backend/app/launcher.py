@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 from app.config import REPO_ROOT, is_frozen, user_data_dir
+from app import selfcheck
 from app.logsetup import configure
 
 PORT = 47600
@@ -78,10 +79,20 @@ def web_dir() -> Path:
     return REPO_ROOT / "frontend" / "dist"
 
 
-def _open_when_ready(port: int) -> None:
+class AlreadyRunning(Exception):
+    """Another instance of this app owns the port."""
+
+    def __init__(self, port: int) -> None:
+        super().__init__(port)
+        self.port = port
+
+
+def _open_when_ready(server) -> None:
+    """Open the browser once THIS server has started; a server that failed to bind never opens."""
+    port = server.config.port
     deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        if probe(port) == "ours":
+    while time.monotonic() < deadline and not server.should_exit:
+        if server.started and probe(port) == "ours":
             webbrowser.open(f"http://127.0.0.1:{port}/")
             return
         time.sleep(0.25)
@@ -89,7 +100,10 @@ def _open_when_ready(port: int) -> None:
 
 
 def run_server(
-    make_app: Callable[[int], object], port: int, on_server: Callable[[object], None]
+    make_app: Callable[[int], object],
+    port: int,
+    on_server: Callable[[object], None],
+    probe_fn: Callable[[int], str] | None = None,
 ) -> int | None:
     """Run uvicorn on port; if binding fails retry once on a free port.
 
@@ -116,14 +130,20 @@ def run_server(
             return None
         if server.started:
             return port
+        server.should_exit = True  # stops this attempt's opener thread
         if attempt == 1:
+            if (probe_fn or probe)(port) == "ours":
+                raise AlreadyRunning(port)
             port = free_port()
             log.warning("could not bind; retrying on port %s", port)
     return None
 
 
 def main() -> None:
-    configure(user_data_dir() / "app.log")
+    data_dir = user_data_dir()
+    configure(data_dir / "app.log")
+    if os.environ.get("SIC_SELFCHECK") == "1":
+        sys.exit(selfcheck.run(data_dir))
 
     from app.guard import local_hosts
     from app.main import create_app
@@ -149,9 +169,16 @@ def main() -> None:
     def on_server(server) -> None:
         servers.append(server)
         if not no_browser:
-            threading.Thread(target=_open_when_ready, args=(server.config.port,), daemon=True).start()
+            threading.Thread(target=_open_when_ready, args=(server,), daemon=True).start()
 
-    if run_server(make_app, port, on_server) is None:
+    try:
+        used = run_server(make_app, port, on_server)
+    except AlreadyRunning as e:
+        log.info("another instance won the race on port %s; opening it", e.port)
+        if not no_browser:
+            webbrowser.open(f"http://127.0.0.1:{e.port}/")
+        return
+    if used is None:
         log.error("server failed to start")
         sys.exit(1)
     log.info("stopped")
