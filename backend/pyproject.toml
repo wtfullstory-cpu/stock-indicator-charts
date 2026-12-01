@@ -6,14 +6,17 @@ dependencies = [
     "fastapi>=0.165.0",
     "httpx>=0.29.0",
     "keyring>=25.7.0",
-    "pykrx>=1.2.10",
     "python-dotenv>=1.2.4",
     "uvicorn>=0.54.0",
     "yfinance>=1.8.0",
 ]
 
 [dependency-groups]
+build = [
+    "pyinstaller>=6.22.3",
+]
 dev = [
+    "pykrx>=1.2.10",
     "pytest>=9.2.0",
 ]
 

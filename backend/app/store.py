@@ -71,6 +71,10 @@ class Store:
                 )
             self._db.commit()
 
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
     # --- securities ---
     def replace_securities(self, market: Market, items: list[Security]) -> None:
         with self._lock, self._db:

@@ -98,6 +98,14 @@ def create_app(
             background.add_task(run_shutdown)
             return {"ok": True}
 
+    def close_store() -> None:
+        svc = holder["service"]
+        store = getattr(svc, "store", None) or getattr(svc, "_store", None)
+        if store is not None and hasattr(store, "close"):
+            store.close()
+
+    app.router.on_shutdown.append(close_store)
+
     if static_dir is not None:
         mount_web(app, static_dir)
     if allowed_hosts is not None:
