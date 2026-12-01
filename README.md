@@ -106,3 +106,7 @@ cd backend && uv run --group build python scripts/build_app.py
 cd backend && uv run pytest -v
 cd frontend && npx vitest run && npm run build
 ```
+
+## 라이선스
+
+MIT 라이선스입니다. [LICENSE](LICENSE)를 보세요.
