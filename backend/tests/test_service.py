@@ -289,6 +289,18 @@ def test_successful_attempt_also_counts_for_10_minutes():
     assert not svc.needs_refresh(SS)
 
 
+def test_set_fundamentals_clears_retry_memory_and_swaps_provider():
+    bad = FakeFund(error=ProviderError("키가 없습니다."))
+    svc, store, _, prices = make(fund=bad, now=lambda: T0)
+    svc.ensure_loaded(SS)
+    assert not svc.needs_refresh(SS)
+    good = FakeFund()
+    svc.set_fundamentals({"KR": good, "US": FakeFund(kind="US")})
+    assert svc.needs_refresh(SS)
+    svc.refresh(SS)
+    assert good.calls and store.fetch_state(SS).fetched_at is not None
+
+
 def test_refresh_is_noop_while_one_is_running():
     svc, _, fund, prices = make(prices=FakePrices(full=False))
     svc.ensure_loaded(SS)

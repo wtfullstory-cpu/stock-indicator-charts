@@ -18,7 +18,7 @@ MIN_INTERVAL = 1.2  # seconds between requests
 CACHE_TTL = 600.0  # same symbol + function is reused for 10 minutes
 COOLDOWN = 3600.0  # after a limit reply no request is sent for an hour
 
-_MSG_NO_KEY = ".env에 ALPHAVANTAGE_API_KEY를 설정해 주세요. alphavantage.co에서 무료로 발급받을 수 있습니다."
+_MSG_NO_KEY = "미국 종목을 보려면 설정에서 Alpha Vantage 키를 넣어 주세요. alphavantage.co에서 무료로 발급받을 수 있습니다."
 _MSG_LIMIT = "Alpha Vantage 무료 요청 한도(하루 25회)를 넘었습니다. 내일 다시 시도해 주세요."
 _MSG_KEY = "Alpha Vantage 키를 확인해 주세요."
 _MSG_FAIL = "Alpha Vantage에서 데이터를 받지 못했습니다."

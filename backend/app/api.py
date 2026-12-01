@@ -2,14 +2,18 @@ import math
 from datetime import date, datetime, timezone
 from typing import Callable
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, Body, BackgroundTasks, HTTPException, Query
 from fastapi.responses import JSONResponse
 
+from app import __version__
 from app.calc.indicators import INDICATORS
+from app.config import Settings
+from app.keys import KEY_NAMES, KeyStore, KeyStoreError, resolve_keys
 from app.models import Security
 from app.service import Status, StockService
 
 _NOT_FOUND = "종목을 찾을 수 없습니다."
+_BLANK_KEY = "키 값이 비어 있습니다."
 
 
 def _clean(value: float | None) -> float | None:
@@ -133,5 +137,59 @@ def build_router(get_service: Callable[[], StockService]) -> APIRouter:
                 },
             }
         )
+
+    return router
+
+
+def build_settings_router(
+    get_service: Callable[[], StockService],
+    get_store: Callable[[], KeyStore],
+    get_settings: Callable[[], Settings],
+    make_fundamentals: Callable[[dict[str, str | None]], dict],
+    packaged: bool,
+) -> APIRouter:
+    router = APIRouter(prefix="/api")
+
+    def keys_json() -> dict:
+        resolved = resolve_keys(get_settings(), get_store())
+        return {"keys": {name: {"set": bool(resolved[name])} for name in KEY_NAMES}}
+
+    @router.get("/app")
+    def app_info():
+        return {"app": "stock-indicator-charts", "version": __version__, "packaged": packaged}
+
+    @router.get("/settings")
+    def read_settings():
+        return keys_json()
+
+    @router.put("/settings")
+    def write_settings(payload: dict = Body(...)):
+        keys = payload.get("keys")
+        if not isinstance(keys, dict):
+            raise HTTPException(422, _BLANK_KEY)
+        changes: dict[str, str | None] = {}
+        for name, value in keys.items():
+            if name not in KEY_NAMES:
+                raise HTTPException(422, f"알 수 없는 키입니다: {name}")
+            if value is None:
+                changes[name] = None
+            elif isinstance(value, str) and value.strip():
+                changes[name] = value.strip()
+            else:
+                raise HTTPException(422, _BLANK_KEY)
+        store = get_store()
+        try:
+            for name, value in changes.items():
+                if value is None:
+                    store.delete(name)
+                else:
+                    store.set(name, value)
+        except KeyStoreError as exc:
+            raise HTTPException(503, str(exc))
+        if changes:
+            get_service().set_fundamentals(
+                make_fundamentals(resolve_keys(get_settings(), store))
+            )
+        return keys_json()
 
     return router

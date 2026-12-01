@@ -24,7 +24,7 @@ REPORTS = {
     "11011": ("FY", 12, 31),
 }
 
-_MSG_NO_KEY = ".env에 DART_API_KEY를 설정해 주세요. opendart.fss.or.kr에서 무료로 발급받을 수 있습니다."
+_MSG_NO_KEY = "한국 종목을 보려면 설정에서 DART 키를 넣어 주세요. opendart.fss.or.kr에서 무료로 발급받을 수 있습니다."
 _MSG_LIMIT = "OpenDART 일일 요청 한도를 넘었습니다. 내일 다시 시도해 주세요."
 _MSG_FAIL = "OpenDART에서 데이터를 받지 못했습니다."
 _MSG_CONNECT = "DART 서버에 연결할 수 없습니다."

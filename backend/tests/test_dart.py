@@ -412,7 +412,7 @@ def test_missing_key_message_and_no_request():
     for call in (prov.list_securities, lambda: prov.raw_periods(SAMSUNG), lambda: prov.share_counts(SAMSUNG)):
         with pytest.raises(ProviderError) as e:
             call()
-        assert str(e.value) == ".env에 DART_API_KEY를 설정해 주세요. opendart.fss.or.kr에서 무료로 발급받을 수 있습니다."
+        assert str(e.value) == "한국 종목을 보려면 설정에서 DART 키를 넣어 주세요. opendart.fss.or.kr에서 무료로 발급받을 수 있습니다."
     assert server.requests == []
 
 
@@ -481,9 +481,7 @@ def test_requests_are_paced():
 
 
 def test_build_fundamentals_wires_dart_for_kr():
-    fund = build_fundamentals(
-        Settings(dart_api_key="k", alphavantage_api_key="a", sec_contact_email=None, db_path=Path("x.db"))
-    )
+    fund = build_fundamentals({"dart": "k", "alphavantage": "a"})
     assert isinstance(fund["KR"], DartProvider)
     assert isinstance(fund["US"], AlphaVantageProvider)
 

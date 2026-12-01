@@ -5,6 +5,7 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.0",
     "httpx>=0.29.0",
+    "keyring>=25.7.0",
     "pykrx>=1.2.10",
     "python-dotenv>=1.2.4",
     "uvicorn>=0.54.0",

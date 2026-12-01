@@ -59,6 +59,12 @@ class StockService:
         # probe date that last triggered a fundamentals fetch (memory only)
         self._probed: dict[tuple[str, str], date] = {}
 
+    def set_fundamentals(self, fundamentals: dict[Market, FundamentalsProvider]) -> None:
+        """Swap providers (e.g. after the user changed an API key) and forget failed attempts."""
+        with self._guard:
+            self._fundamentals = fundamentals
+            self._attempts.clear()
+
     # --- search ---
     def _load_list(self, market: Market) -> str | None:
         """Fill an empty security list for `market`; return a notice on failure."""
