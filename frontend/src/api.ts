@@ -22,10 +22,10 @@ export interface Status {
 
 const CONNECT_ERROR = "서버에 연결하지 못했습니다.";
 
-async function request<T>(url: string): Promise<T> {
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(url);
+    res = await (init ? fetch(url, init) : fetch(url));
   } catch {
     throw new Error(CONNECT_ERROR);
   }
@@ -69,4 +69,34 @@ export function getSeries(
   if (start !== null) url += `&start=${enc(start)}`;
   if (end !== null) url += `&end=${enc(end)}`;
   return request(url);
+}
+
+export type KeyName = "dart" | "alphavantage";
+export interface KeyStatus {
+  keys: Record<KeyName, { set: boolean }>;
+}
+export interface AppInfo {
+  app: string;
+  version: string;
+  packaged: boolean;
+}
+
+function sendJson<T>(method: "PUT" | "POST", url: string, body: unknown): Promise<T> {
+  return request(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+export function getAppInfo(): Promise<AppInfo> {
+  return request("/api/app");
+}
+
+export function getSettings(): Promise<KeyStatus> {
+  return request("/api/settings");
+}
+
+export function saveKeys(keys: Partial<Record<KeyName, string | null>>): Promise<KeyStatus> {
+  return sendJson("PUT", "/api/settings", { keys });
+}
+
+export async function shutdownApp(): Promise<void> {
+  await sendJson("POST", "/api/shutdown", {});
 }

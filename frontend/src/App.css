@@ -3,3 +3,5 @@
 .app__main { padding: 16px 20px; }
 .app__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); gap: 16px; align-items: start; }
 .app__empty { color: #667085; text-align: center; margin: 80px 0; font-size: 15px; }
+.app__settings { margin-left: auto; }
+.app__footer { padding: 16px 20px; color: #667085; font-size: 12px; text-align: center; }
