@@ -36,7 +36,8 @@ class LocalGuardMiddleware:
             if origin is None or origin.lower() not in self.origins:
                 await self._reject(scope, receive, send, 403, _BAD_ADDRESS)
                 return
-            if not headers.get("content-type", "").lower().startswith("application/json"):
+            media = headers.get("content-type", "").split(";")[0].strip().lower()
+            if media != "application/json":
                 await self._reject(scope, receive, send, 415, _BAD_TYPE)
                 return
         await self.app(scope, receive, send)

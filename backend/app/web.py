@@ -1,7 +1,5 @@
 from pathlib import Path
-from urllib.parse import unquote
-
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 
@@ -10,12 +8,13 @@ def mount_web(app: FastAPI, static_dir: Path) -> None:
     root = static_dir.resolve()
     index = root / "index.html"
 
-    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
-    def serve(full_path: str):
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+    def serve(request: Request, full_path: str):
         if full_path == "api" or full_path.startswith("api/"):
             return JSONResponse({"detail": "Not Found"}, status_code=404)
-        # Starlette already decodes %XX once; decode again so %252e%252e cannot slip through.
-        rel = unquote(full_path)
+        if request.method not in ("GET", "HEAD"):
+            return JSONResponse({"detail": "Method Not Allowed"}, status_code=405)
+        rel = full_path
         if rel:
             try:
                 candidate = (root / rel).resolve()

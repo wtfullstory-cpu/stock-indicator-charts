@@ -82,7 +82,12 @@ def create_app(
     )
     if shutdown is not None:
 
+        fired = threading.Event()
+
         def run_shutdown() -> None:
+            if fired.is_set():
+                return
+            fired.set()
             try:
                 shutdown()
             except Exception:

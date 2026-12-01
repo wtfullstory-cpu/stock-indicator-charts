@@ -47,7 +47,7 @@ def test_api_never_falls_back(tmp_path):
 
 def test_traversal_never_leaks(tmp_path):
     c = build(tmp_path)
-    for path in ("/..%2f..%2fsecret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt"):
+    for path in ("/..%2f..%2fsecret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt", "/%252e%252e/secret.txt"):
         r = c.get(path)
         assert "TOP-SECRET" not in r.text, path
 
@@ -86,3 +86,18 @@ def test_shutdown_guarded(tmp_path):
     assert r.status_code == 403 and calls == []
     r = c.post("/api/shutdown", headers={"Origin": "http://127.0.0.1:47600", "Content-Type": "application/json"})
     assert r.status_code == 200 and calls == [1]
+
+
+def test_static_on_unknown_api_any_method_is_json_404(tmp_path):
+    c = build(tmp_path)
+    for r in (c.post("/api/shutdown"), c.delete("/api/nope"), c.put("/api/nope"), c.patch("/api/x/y")):
+        assert r.status_code == 404 and r.json() == {"detail": "Not Found"}
+    assert c.post("/").status_code == 405
+
+
+def test_shutdown_called_at_most_once(tmp_path):
+    calls = []
+    c = build(tmp_path, shutdown=lambda: calls.append(1))
+    for _ in range(3):
+        assert c.post("/api/shutdown").json() == {"ok": True}
+    assert calls == [1]

@@ -130,8 +130,30 @@ def test_dev_hosts_allow_vite_origin():
     assert r.status_code == 200 and store.get("dart") == "k1"
 
 
-def test_module_app_uses_dev_hosts_and_stays_lazy():
+def test_jsonx_content_type_rejected():
+    c, store = client(local_hosts(47600))
+    r = c.put(
+        "/api/settings",
+        content='{"keys": {"dart": "k1"}}',
+        headers={"Origin": f"http://{HOST}", "Content-Type": "application/jsonx"},
+    )
+    assert r.status_code == 415
+    assert store.get("dart") is None
+
+
+def test_json_with_charset_accepted():
+    c, _ = client(local_hosts(47600))
+    r = c.put(
+        "/api/settings",
+        content='{"keys": {"dart": "k1"}}',
+        headers={"Origin": f"http://{HOST}", "Content-Type": "Application/JSON; charset=utf-8"},
+    )
+    assert r.status_code == 200
+
+
+def test_module_app_guards_by_behavior():
     import app.main as m
 
-    assert m.app.user_middleware  # guard installed
-    assert m.app.user_middleware[0].kwargs.get("allowed_hosts") == DEV_HOSTS
+    c = TestClient(m.app, base_url="http://localhost:5173")
+    assert c.get("/api/app").status_code == 200
+    assert c.get("/api/app", headers={"Host": "evil.example"}).status_code == 403
